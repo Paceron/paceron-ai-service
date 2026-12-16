@@ -36,3 +36,31 @@ def test_defaults():
     assert s.max_model_len == 16384
     assert s.max_output_tokens == 1024
     assert s.openrouter_key is None
+
+
+def test_load_env_file_does_not_override(tmp_path, monkeypatch):
+    from paceron_common.settings import load_env_file
+
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "# comentario\nPACERON_X_A=uno\nPACERON_X_B = \"dos\"\n\nPACERON_X_C=nuevo\nexport PACERON_X_D=cuatro\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("PACERON_X_C", "viejo")
+    for k in ("PACERON_X_A", "PACERON_X_B", "PACERON_X_D"):
+        monkeypatch.delenv(k, raising=False)
+    load_env_file(env_file)
+    import os
+
+    assert os.environ["PACERON_X_A"] == "uno"
+    assert os.environ["PACERON_X_B"] == "dos"
+    assert os.environ["PACERON_X_C"] == "viejo"
+    assert os.environ["PACERON_X_D"] == "cuatro"
+    for k in ("PACERON_X_A", "PACERON_X_B", "PACERON_X_D"):
+        monkeypatch.delenv(k, raising=False)
+
+
+def test_load_env_file_missing_is_ok(tmp_path):
+    from paceron_common.settings import load_env_file
+
+    load_env_file(tmp_path / "no-existe.env")

@@ -6,6 +6,7 @@ import logging
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from pathlib import Path
 
 log = logging.getLogger(__name__)
 
@@ -14,6 +15,23 @@ _MODEL_PREFIX = "PACERON_MODEL_"
 
 class SettingsError(Exception):
     """Falta una variable obligatoria o tiene un valor inválido."""
+
+
+def load_env_file(path: Path | str = ".env") -> None:
+    """Carga un .env simple (KEY=VALUE) sin pisar variables ya definidas. Si no existe, no hace nada."""
+    path = Path(path)
+    if not path.is_file():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.removeprefix("export ").strip()
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+            value = value[1:-1]
+        os.environ.setdefault(key, value)
 
 
 def _int(env: Mapping[str, str], name: str, default: int) -> int:

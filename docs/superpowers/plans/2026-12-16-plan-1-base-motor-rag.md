@@ -365,27 +365,26 @@ Los detalles se cierran con Juan antes de la Task 17.
 - [ ] **Step 4:** Mismo comando. Expected: PASS.
 - [ ] **Step 5:** `git commit -m "feat(api): sesiones RAG, errores y concurrencia"`
 
-### Task 12: CLI `paceron-ia` (servir, probar, corpus)
+### Task 12: CLI `paceron-ai` (serve, try, corpus)
 
 **Files:**
-- Create: `paquetes/harness/src/paceron_harness/cli.py`. Script `paceron-ia` en `paquetes/harness/pyproject.toml`.
-- Test: `paquetes/harness/tests/test_cli.py`
+- Create: `packages/harness/src/paceron_harness/cli.py`. Script `paceron-ai` en `packages/harness/pyproject.toml`.
+- Modify: `packages/common/src/paceron_common/settings.py` (agrega `load_env_file(path=".env") -> None`: lee `KEY=VALUE`, ignora comentarios y no pisa variables ya definidas).
+- Create: `.env.example` (sin valores reales).
+- Test: `packages/harness/tests/test_cli.py`, `packages/common/tests/test_settings.py`
 
 **Interfaces:**
 - Consumes: todo lo anterior.
-- Produces:
-  - `paceron-ia servir [--host 127.0.0.1] [--port 8100]`: arma `Ajustes`, `Router`, corpus, `Indice` (con `EmbedderBGEM3`) y `AgenteRAG`, y levanta uvicorn.
-  - `paceron-ia probar [--url http://127.0.0.1:8100] [--pregunta "¿Cómo pago la cuota del equipo?"] [--roles corredor]`: crea la sesión, manda la pregunta e imprime estado y texto. Sale con 0 si el estado es `respondido`.
-  - `paceron-ia corpus validar [--dir corpus/rag]` y `paceron-ia corpus cobertura --front <ruta del front>`: salen con 1 si hay problemas.
+- Produces: `main(argv: list[str] | None = None, *, transport: httpx.BaseTransport | None = None) -> int`.
+  - `paceron-ai serve [--host 127.0.0.1] [--port 8100]`: carga `.env`, arma `Settings`, `Router`, corpus (avisa los problemas de validación en el log), `Index` (con `BGEM3Embedder` y caché en `settings.cache`) y `RagAgent` (presupuesto = `max_model_len − max_output_tokens`), y levanta uvicorn.
+  - `paceron-ai try [--url http://127.0.0.1:8100] [--question "¿Cómo pago la cuota del equipo?"] [--roles runner]`: crea la sesión, manda la pregunta e imprime estado y texto. Sale con 0 si el estado es `answered`.
+  - `paceron-ai corpus validate [--dir corpus/rag]` y `paceron-ai corpus coverage --front <ruta del front> [--dir corpus/rag]`: salen con 1 si hay problemas.
 
-- [ ] **Step 1: Write the failing tests.**
-  - `test_probar_contra_app_falsa`: transport ASGI y salida 0.
-  - `test_corpus_validar_fixture_ok`.
-  - `test_corpus_validar_detecta_error`.
-- [ ] **Step 2:** `uv run pytest paquetes/harness/tests/test_cli.py -q`. Expected: FAIL.
+- [ ] **Step 1: Write the failing tests.** `test_try_against_fake_app` (transport ASGI y salida 0), `test_try_fails_when_not_answered`, `test_corpus_validate_fixture_ok`, `test_corpus_validate_detects_error`, `test_corpus_coverage_lists_missing`, `test_load_env_file_does_not_override`.
+- [ ] **Step 2:** `uv run pytest packages/harness/tests/test_cli.py -q`. Expected: FAIL.
 - [ ] **Step 3:** Implementar con argparse.
-- [ ] **Step 4:** Mismo comando. Expected: PASS. Prueba manual con OpenRouter: `AI_SERVICE_TOKEN=x PACERON_MOTOR=openrouter PACERON_CORPUS=paquetes/harness/tests/fixtures/corpus_mini uv run paceron-ia servir`, y en otra terminal `uv run paceron-ia probar`. Expected: `respondido` con texto sobre la cuota.
-- [ ] **Step 5:** `git commit -m "feat(cli): servir, probar y herramientas de corpus"`
+- [ ] **Step 4:** Mismo comando. Expected: PASS. Prueba manual con OpenRouter: `OPENROUTER_API_KEY` en `.env`, `PACERON_CORPUS=packages/harness/tests/fixtures/corpus_mini uv run paceron-ai serve`, y en otra terminal `uv run paceron-ai try`. Expected: `answered` con texto sobre la cuota.
+- [ ] **Step 5:** `git commit -m "feat(cli): serve, try y herramientas de corpus"`
 
 ### Task 13: Contrato RAG y decisión SQL publicados
 
