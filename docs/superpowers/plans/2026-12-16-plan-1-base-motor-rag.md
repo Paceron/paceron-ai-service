@@ -178,33 +178,28 @@ Los detalles se cierran con Juan antes de la Task 17.
 - [ ] **Step 4:** Mismo comando. Expected: PASS.
 - [ ] **Step 5:** `git commit -m "feat(engine): clientes OpenAI-compat, OpenRouter y llama.cpp"`
 
-### Task 5: Router de modelos (`motor.router`)
+### Task 5: Router de modelos (`engine.router`)
 
 **Files:**
-- Create: `paquetes/motor/src/paceron_motor/router.py`
-- Test: `paquetes/motor/tests/test_router.py`
+- Create: `packages/engine/src/paceron_engine/router.py`
+- Test: `packages/engine/tests/test_router.py`
 
 **Interfaces:**
-- Consumes: `Ajustes` (Task 1) y los clientes (Task 4).
-- Produces: `Router(ajustes: Ajustes)` con `cliente_para(harness: str) -> ClienteChat` y `cliente_maestro(slug: str) -> ClienteChat`.
+- Consumes: `Settings` (Task 1) y los clientes (Task 4).
+- Produces: `Router(settings: Settings, transport: httpx.BaseTransport | None = None)` con `client_for(harness: str) -> ChatClient` y `teacher_client(slug: str) -> ChatClient`. Todos los clientes usan `settings.timeout_s`.
 - Reglas, en este orden:
-  1. Si hay `modelos_por_harness[harness] = "openrouter:<slug>"`, usa OpenRouter con ese slug. Es el cambio de modelo por configuración.
-  2. Si `motor == "vllm"`, usa `ClienteOpenAICompat(motor_url, harness if harness in adapters else "base")`.
-  3. Si `motor == "llamacpp"`, usa `cliente_llamacpp(motor_url, adapters.index(harness) if harness in adapters else None, len(adapters))`.
-  4. Si `motor == "openrouter"`, usa `openrouter_modelo`.
-- `cliente_maestro` no valida la lista de maestros; eso lo hace la Task 17.
+  1. Si hay `models_by_harness[harness] = "openrouter:<slug>"`, usa OpenRouter con ese slug. Es el cambio de modelo por configuración.
+  2. Si `engine == "vllm"`, usa `OpenAICompatClient(engine_url, harness if harness in adapters else "base")`.
+  3. Si `engine == "llamacpp"`, usa `llamacpp_client(engine_url, adapters.index(harness) if harness in adapters else None, len(adapters))`.
+  4. Si `engine == "openrouter"`, usa `openrouter_model`.
+  5. Otro valor de `engine` u otro prefijo en el override → `SettingsError`.
+- `teacher_client` no valida la lista de maestros; eso lo hace la Task 17.
 
-- [ ] **Step 1: Write the failing tests.**
-  - `test_override_por_harness_gana`.
-  - `test_vllm_usa_adapter_si_esta`.
-  - `test_vllm_sin_adapter_usa_base`.
-  - `test_llamacpp_indice_de_lora`.
-  - `test_openrouter_por_defecto`.
-  - `test_openrouter_sin_key_falla_claro`: `ErrorAjustes`, mensaje con `OPENROUTER_API_KEY`.
-- [ ] **Step 2:** `uv run pytest paquetes/motor/tests/test_router.py -q`. Expected: FAIL.
+- [ ] **Step 1: Write the failing tests.** `test_override_per_harness_wins`, `test_vllm_uses_adapter_if_present`, `test_vllm_without_adapter_uses_base`, `test_llamacpp_lora_index`, `test_openrouter_by_default`, `test_openrouter_without_key_fails_clearly` (`SettingsError`, mensaje con `OPENROUTER_API_KEY`), `test_unknown_engine_fails`.
+- [ ] **Step 2:** `uv run pytest packages/engine/tests/test_router.py -q`. Expected: FAIL.
 - [ ] **Step 3:** Implementar.
 - [ ] **Step 4:** Mismo comando. Expected: PASS.
-- [ ] **Step 5:** `git commit -m "feat(motor): router de modelos por harness"`
+- [ ] **Step 5:** `git commit -m "feat(engine): router de modelos por harness"`
 
 ### Task 6: Corpus: modelo, carga y validación (`harness.rag.corpus`)
 
