@@ -231,36 +231,27 @@ Los detalles se cierran con Juan antes de la Task 17.
 - [ ] **Step 4:** Mismo comando. Expected: PASS.
 - [ ] **Step 5:** `git commit -m "feat(rag): carga y validación del corpus"`
 
-### Task 7: Índice híbrido (`harness.rag.indice`)
+### Task 7: Índice híbrido (`harness.rag.index`)
 
 **Files:**
-- Create: `paquetes/harness/src/paceron_harness/rag/{indice,bm25,embedder}.py`
-- Test: `paquetes/harness/tests/test_indice.py`, `test_bm25.py`
+- Create: `packages/harness/src/paceron_harness/rag/{index,bm25,embedder}.py`
+- Test: `packages/harness/tests/test_index.py`, `test_bm25.py`
 
 **Interfaces:**
-- Consumes: `Corpus` y `Seccion` (Task 6).
+- Consumes: `Corpus` y `Section` (Task 6).
 - Produces:
-  - `class Embedder(Protocol)`: `nombre: str` y `codificar(textos: list[str]) -> np.ndarray`, con filas de norma L2 1.
-  - `EmbedderBGEM3(device: str = "cpu")`: usa `SentenceTransformer("BAAI/bge-m3")` con `normalize_embeddings=True`.
-  - `BM25(documentos: list[list[str]], k1=1.2, b=0.75)` con `.puntajes(consulta: list[str]) -> np.ndarray`.
-  - `tokenizar_es(texto) -> list[str]`: minúsculas, sin tildes (NFKD), `\w+`, sin stopwords españolas (lista fija en el módulo).
-  - `Indice.construir(corpus, embedder, cache_dir: Path | None) -> Indice`. Cada sección se embebe como `f"{area.titulo}\n{area.texto}\n\n{seccion.titulo}\n{seccion.texto}"`. La caché es `cache_dir/indice-{corpus.hash[:16]}-{embedder.nombre}.npy`.
-  - `Indice.buscar(consulta: str, roles: Iterable[str], k: int = 3) -> list[Seccion]`. Incluye secciones con `rol == "ambos"` o con un rol de `roles`. Combinación según Global Constraints; empates por `id`. Si la consulta está vacía o solo tiene stopwords, devuelve `[]`.
-  - `formatear_resultados(secciones: list[Seccion], corpus: Corpus) -> str`. Antes de la primera sección de cada área va `<area id="…" titulo="…">texto</area>`, y cada sección va como `<doc id="…" titulo="…">texto</doc>`, todo separado por línea en blanco. Si no hay secciones, devuelve `"Sin resultados para esa búsqueda."`.
+  - `class Embedder(Protocol)`: `name: str` y `encode(texts: list[str]) -> np.ndarray`, con filas de norma L2 1.
+  - `BGEM3Embedder(device: str = "cpu")`: usa `SentenceTransformer("BAAI/bge-m3")` con `normalize_embeddings=True` (import diferido).
+  - `BM25(documents: list[list[str]], k1=1.2, b=0.75)` con `.scores(query: list[str]) -> np.ndarray`.
+  - `tokenize_es(text) -> list[str]`: minúsculas, sin tildes (NFKD), `\w+`, sin stopwords españolas (lista fija en el módulo).
+  - `Index.build(corpus, embedder, cache_dir: Path | None) -> Index`. Cada sección se embebe como `f"{area.title}\n{area.text}\n\n{section.title}\n{section.text}"`; para BM25 se usa `f"{area.title} {section.title} {section.text}"`. La caché es `cache_dir/index-{corpus.hash[:16]}-{embedder.name}.npy`.
+  - `Index.search(query: str, roles: Iterable[str], k: int = 3) -> list[Section]`. Incluye secciones con `role == "both"` o con un rol de `roles`. Combinación según Global Constraints; empates por `id`. Si la consulta está vacía o solo tiene stopwords, devuelve `[]`.
+  - `format_results(sections: list[Section], corpus: Corpus) -> str`. Antes de la primera sección de cada área va `<area id="…" title="…">texto</area>`, y cada sección va como `<doc id="…" title="…">texto</doc>`, todo separado por línea en blanco. Si no hay secciones, devuelve `NO_RESULTS = "No results for that search."`.
 
-- [ ] **Step 1: Write the failing tests.** Usar un `EmbedderFalso` determinista (bolsa de palabras hasheada a 64 dimensiones y normalizada) con el corpus fixture.
-  - `test_bm25_prefiere_termino_raro`.
-  - `test_tokenizar_saca_tildes_y_stopwords`.
-  - `test_filtra_por_rol`: un corredor nunca recibe secciones `entrenador`.
-  - `test_rol_ambos_siempre_visible`.
-  - `test_top3_y_orden_estable`.
-  - `test_consulta_vacia_devuelve_vacio`.
-  - `test_formatea_area_una_vez_por_area`: dos secciones de pagos dan un solo `<area id="pagos"`.
-  - `test_cache_reutiliza`: el segundo `construir` no llama a `codificar`.
-  - `test_bge_m3_real`, marcado `@pytest.mark.lento`: "¿cómo abono la mensualidad?" trae la sección de cuota primero.
-- [ ] **Step 2:** `uv run pytest paquetes/harness/tests/test_indice.py paquetes/harness/tests/test_bm25.py -q -m "not lento"`. Expected: FAIL.
+- [ ] **Step 1: Write the failing tests.** Usar un `FakeEmbedder` determinista (bolsa de palabras hasheada a 64 dimensiones y normalizada) con el corpus fixture: `test_bm25_prefers_rare_term`, `test_tokenize_strips_accents_and_stopwords`, `test_filters_by_role` (un runner nunca recibe secciones `trainer`), `test_role_both_always_visible`, `test_top3_and_stable_order`, `test_empty_query_returns_empty`, `test_formats_area_once_per_area`, `test_cache_reuses` (el segundo `build` no llama a `encode`), `test_bge_m3_real` marcado `@pytest.mark.slow` ("¿cómo abono la mensualidad?" trae `pagos-cuota` primero).
+- [ ] **Step 2:** `uv run pytest packages/harness/tests/test_index.py packages/harness/tests/test_bm25.py -q -m "not slow"`. Expected: FAIL.
 - [ ] **Step 3:** Implementar.
-- [ ] **Step 4:** Mismo comando. Expected: PASS. Después correr una vez `-m lento`; baja unos 2,2 GB. Expected: PASS.
+- [ ] **Step 4:** Mismo comando. Expected: PASS. Después correr una vez `-m slow`; baja unos 2,2 GB. Expected: PASS.
 - [ ] **Step 5:** `git commit -m "feat(rag): índice híbrido BGE-M3 + BM25 con contexto de área"`
 
 ### Task 8: Prompts del RAG y bloque de contexto (`harness.rag.prompt`)
