@@ -285,42 +285,29 @@ Los detalles se cierran con Juan antes de la Task 17.
 - [ ] **Step 4:** Mismo comando. Expected: PASS.
 - [ ] **Step 5:** `git commit -m "feat(rag): system prompt y bloque de contexto"`
 
-### Task 9: Bucle del agente e historial (`harness.agente`)
+### Task 9: Bucle del agente e historial (`harness.agent`)
 
 **Files:**
-- Create: `paquetes/harness/src/paceron_harness/agente.py`
-- Create: `paquetes/harness/tests/cliente_falso.py`: `ClienteGuionado(respuestas: list[str | Exception])`, que devuelve en orden y registra los mensajes recibidos.
-- Test: `paquetes/harness/tests/test_agente.py`
+- Create: `packages/harness/src/paceron_harness/agent.py`
+- Create: `packages/harness/tests/conftest.py` con `ScriptedClient(responses: list[str | Exception])`, que devuelve en orden y registra los mensajes recibidos en `.calls`.
+- Test: `packages/harness/tests/test_agent.py`
 
 **Interfaces:**
-- Consumes: `parsear_respuesta` y `ErrorFormato` (Task 2), `ClienteChat` y `ErrorMotor` (Task 4), `contar_mensajes` (Task 3).
+- Consumes: `parse_response` y `FormatError` (Task 2), `ChatClient` y `EngineError` (Task 4), `count_messages` (Task 3).
 - Produces:
-  - `class Herramienta(Protocol)`: `nombre: str`, `final: bool`, `validar(argumentos: dict) -> None` (lanza `ErrorFormato`) y `ejecutar(argumentos: dict) -> str` (solo las intermedias).
-  - `ResultadoTurno(mensajes: list[Mensaje], final: LlamadaHerramienta | None, error: str | None)`. `mensajes` son los nuevos del turno: assistant y tool, sin el user.
-  - `Agente(cliente, herramientas: list[Herramienta], *, max_intermedias=3, max_tokens_salida=1024, temperatura=0.0, top_p=1.0, reintentar_formato=True, presupuesto_prompt=15360)`, con `turno(system: str, historial: list[Mensaje], mensaje_usuario: str) -> ResultadoTurno`.
-  - `historial_para_modelo(historial, presupuesto, contar=contar_mensajes) -> list[Mensaje]`. Saca el `<pensar>` de los assistant de turnos anteriores (el `render` sin la línea de pensar). Si no entra, saca turnos completos (de user a la respuesta final) desde el más viejo. Nunca saca el turno actual.
-- Reglas de `turno`:
-  - Un error de formato o una herramienta desconocida:
-    - con `reintentar_formato`, agrega un user `<error_formato>{motivo}. Respondé con un <pensar> y un único <tool_call>.</error_formato>` y reintenta una vez;
-    - sin reintento, o si el reintento falla, devuelve `error="formato"`.
-  - La 4.ª intermedia no se ejecuta: se agrega un tool `Límite de 3 herramientas alcanzado. Respondé con lo que tenés o negate.` y hay una llamada más. Si vuelve a ser intermedia, devuelve `error="limite_herramientas"`.
-  - Un `ErrorMotor` se propaga; lo traduce la API.
-  - El mensaje de reintento no se guarda en el historial persistido: el resultado de un turno que terminó bien solo trae los mensajes válidos.
+  - `class Tool(Protocol)`: `name: str`, `final: bool`, `validate(arguments: dict) -> None` (lanza `FormatError`) y `run(arguments: dict) -> str` (solo las intermedias).
+  - `TurnResult(messages: list[Message], final: ToolCall | None, error: str | None)`. `messages` son los nuevos del turno: assistant y tool, sin el user.
+  - `Agent(client, tools: list[Tool], *, max_intermediate=3, max_output_tokens=1024, temperature=0.0, top_p=1.0, retry_format=True, prompt_budget=15360, count=count_messages)`, con `turn(system: str, history: list[Message], user_message: str) -> TurnResult`.
+  - `strip_thinking(content: str) -> str`: saca el bloque `<thinking>…</thinking>` de un assistant.
+  - `history_for_model(history, budget, count=count_messages) -> list[Message]`. Saca siempre el `<thinking>` de los assistant de turnos anteriores (como hacen DeepSeek y Qwen3 con su razonamiento viejo; así entrenamiento e inferencia ven lo mismo). Si no entra en `budget`, saca turnos completos (de un user al siguiente) desde el más viejo.
+- Reglas de `turn`:
+  - Antes de cada llamada: presupuesto del historial = `prompt_budget` − system − mensajes del turno actual. Si es negativo, devuelve `error="context_too_long"` (la API cierra la sesión con aviso).
+  - Un error de formato, una herramienta desconocida o argumentos inválidos: con `retry_format`, agrega el assistant fallido y un user `<format_error>{reason}. Reply with one <thinking> and exactly one <tool_call>.</format_error>` y reintenta una vez por turno; sin reintento, o si el reintento falla, devuelve `error="format"`. Ni el assistant fallido ni el aviso quedan en `messages`.
+  - La 4.ª intermedia no se ejecuta: se agrega un tool `Limit of 3 tools reached. Respond with what you have or refuse.` y hay una llamada más. Si vuelve a ser intermedia, devuelve `error="tool_limit"`.
+  - Un `EngineError` se propaga; lo traduce la API.
 
-- [ ] **Step 1: Write the failing tests.**
-  - `test_busca_y_responde`: 2 llamadas; los mensajes son assistant, tool, assistant; `final.nombre == "responder"`.
-  - `test_respuesta_directa`.
-  - `test_formato_invalido_reintenta_y_sale`.
-  - `test_formato_invalido_dos_veces_error`.
-  - `test_sin_reintento_error_directo`.
-  - `test_cerrar_chat_string_es_error_de_formato` (Review Focus 2).
-  - `test_responder_sin_texto_es_error_de_formato` (Review Focus 2).
-  - `test_cuarta_intermedia_no_se_ejecuta`.
-  - `test_limite_dos_veces_error`.
-  - `test_historial_saca_pensar_viejo`.
-  - `test_historial_largo_recorta_turnos_viejos`: 40 turnos con presupuesto chico; nunca falla y conserva el último (Review Focus 5).
-  - `test_error_motor_se_propaga`.
-- [ ] **Step 2:** `uv run pytest paquetes/harness/tests/test_agente.py -q`. Expected: FAIL.
+- [ ] **Step 1: Write the failing tests.** `test_search_then_respond` (2 llamadas; assistant, tool, assistant; `final.name == "respond"`), `test_direct_response`, `test_invalid_format_retries_and_recovers` (el aviso no queda en `messages`), `test_invalid_format_twice_is_error`, `test_no_retry_errors_directly`, `test_unknown_tool_is_format_error`, `test_close_chat_string_is_format_error` y `test_respond_without_text_is_format_error` (Review Focus 1), `test_fourth_intermediate_not_run`, `test_tool_limit_twice_is_error`, `test_history_strips_old_thinking`, `test_long_history_drops_old_turns` (40 turnos con presupuesto chico; nunca falla y conserva el último), `test_current_turn_too_long_is_error` (Review Focus 4), `test_engine_error_propagates`.
+- [ ] **Step 2:** `uv run pytest packages/harness/tests/test_agent.py -q`. Expected: FAIL.
 - [ ] **Step 3:** Implementar.
 - [ ] **Step 4:** Mismo comando. Expected: PASS.
 - [ ] **Step 5:** `git commit -m "feat(harness): bucle de agente con herramientas e historial"`
