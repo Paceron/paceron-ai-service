@@ -338,42 +338,29 @@ Los detalles se cierran con Juan antes de la Task 17.
 - [ ] **Step 4:** Mismo comando. Expected: PASS.
 - [ ] **Step 5:** `git commit -m "feat(rag): agente RAG con search_docs, respond y refuse"`
 
-### Task 11: API de negocio y sesiones (`harness.api`, `harness.repo`)
+### Task 11: API de negocio y sesiones (`harness.api`, `harness.store`)
 
 **Files:**
-- Create: `paquetes/harness/src/paceron_harness/{repo,api,cola}.py`
-- Test: `paquetes/harness/tests/test_repo.py`, `test_api.py`
+- Create: `packages/harness/src/paceron_harness/{store,api}.py`
+- Test: `packages/harness/tests/test_store.py`, `test_api.py`
 
 **Interfaces:**
-- Consumes: `AgenteRAG` (Task 10), `Ajustes` (Task 1), `ErrorMotor` (Task 4).
-- Produces: `Repositorio(ruta: Path)`. Usa SQLite en modo WAL con un lock.
-  - Tabla `sesiones(id TEXT PK, harness, usuario_nombre, roles_json, estado abierta|cerrada, creada, actualizada)`.
-  - Tabla `mensajes(sesion_id, orden, role, content, visible_texto NULL, creado)`. `visible_texto` es lo que ve el usuario: su texto original o el `texto`/`mensaje` final.
-  - Métodos: `crear_sesion(harness, usuario) -> str`, `sesion(id)`, `agregar(sesion_id, mensajes, visibles)`, `historial(id) -> list[Mensaje]`, `visibles(id) -> list[dict]` y `cerrar(id)`.
-- Produces: `crear_app(ajustes: Ajustes, agentes: dict[str, Callable[..., ResultadoRAG]], repo: Repositorio, reloj=datetime.now) -> FastAPI`.
-  - Auth `Authorization: Bearer <token_servicio>`. Los endpoints `/v1/admin/*` usan `token_admin`.
-  - Sobre de error `{"error": {"code", "message", "field"?}}`. Códigos: `no_autorizado` (401), `harness_desconocido` (404), `sesion_no_encontrada` (404), `sesion_cerrada` (409), `turno_en_curso` (409), `cola_llena` (429, `Retry-After: 5`), `motor_no_disponible` (503), `timeout` (504), `formato` (502), `validacion` (400) e `interno` (500).
-  - `POST /v1/{harness}/sesiones` con `{"usuario": {"nombre": str 1..100, "roles": [str] 1..2 de corredor|entrenador}}` → 201 `{"id", "estado": "abierta"}`.
-  - `POST /v1/{harness}/sesiones/{id}/mensajes` con `{"texto": str 1..1000}` → 200 `{"estado", "texto"}`. Con `cerrado`, la sesión queda cerrada. Con `error` responde 502 `formato` sin persistir nada del turno.
-  - `GET /v1/{harness}/sesiones/{id}` → `{"id", "estado", "mensajes": [{"rol": "usuario"|"asistente", "texto", "creado"}]}`.
-  - `GET /health` → `{"estado": "ok"|"degradado", "motor", "adapters", "corpus_hash", "embedder"}`, 200 o 503.
-  - Concurrencia: un semáforo de `paralelo` por harness y una cola con tope de `max_cola`. Un lock por sesión hace que un segundo mensaje concurrente dé 409. El agente corre en un thread (`anyio.to_thread`) con `timeout_s`.
+- Consumes: `RagResult` (Task 10), `Settings` (Task 1), `EngineError` (Task 4), `User` (Task 8).
+- Produces: `SessionStore(path: Path | str)`. SQLite en modo WAL, con un lock (se usa desde threads).
+  - Tabla `sessions(id TEXT PK, harness, user_name, roles_json, status open|closed, created_at, updated_at)`.
+  - Tabla `messages(session_id, position, role, content, visible_text NULL, created_at)`. `visible_text` es lo que ve el usuario: su texto original o el `text`/`message` final.
+  - Métodos: `create_session(harness, user) -> str` (id `uuid4().hex`), `session(id) -> SessionRow | None` (`id, harness, user, status`), `append(session_id, messages, visible: list[str | None])`, `history(id) -> list[Message]`, `visible(id) -> list[dict]` y `close(id)`.
+- Produces: `AgentFn = Callable[[User, list[Message], str, datetime], RagResult]` y `create_app(settings, agents: dict[str, AgentFn], store, *, clock=..., engine_healthy: Callable[[], bool] = lambda: True, info: dict | None = None) -> FastAPI`.
+  - Auth por middleware: `/v1/admin/*` con `admin_token`, el resto de `/v1/*` con `service_token`, comparados con `hmac.compare_digest`. `/health` no pide token. Sin `/docs`, `/redoc` ni `/openapi.json`. Cuerpo de más de 64 KB → 413 `payload_too_large`.
+  - Sobre de error `{"error": {"code", "message", "field"?}}`. Códigos: `unauthorized` (401), `unknown_harness` (404), `session_not_found` (404, también si la sesión es de otro harness), `session_closed` (409), `turn_in_progress` (409), `queue_full` (429, `Retry-After: 5`), `engine_unavailable` (503), `timeout` (504), `model_error` (502: formato inválido dos veces, límite de herramientas o pedido rechazado por el motor), `validation_error` (400, con `field`), `payload_too_large` (413) e `internal` (500).
+  - `POST /v1/{harness}/sessions` con `{"user": {"name": str 1..100, "roles": [str] 1..2 de runner|trainer, sin repetir}}` → 201 `{"id", "status": "open"}`.
+  - `POST /v1/{harness}/sessions/{id}/messages` con `{"text": str 1..max_text}` → 200 `{"status", "text"}` (`answered`, `refused` o `closed`). Con `closed`, la sesión queda cerrada. Con `error` responde 502 `model_error` sin persistir nada del turno.
+  - `GET /v1/{harness}/sessions/{id}` → `{"id", "status", "messages": [{"role": "user"|"assistant", "text", "created_at"}]}`.
+  - `GET /health` → `{"status": "ok"|"degraded", **info}`, 200 o 503.
+  - Concurrencia: por harness, hasta `parallel` turnos a la vez y `max_queue` esperando; más que eso da 429. Un segundo mensaje a una sesión con turno en curso da 409. El agente corre en un thread (`anyio.to_thread.run_sync`, abandonable) con `timeout_s`.
 
-- [ ] **Step 1: Write the failing tests** (TestClient y agente falso):
-  - `test_sin_token_401`.
-  - `test_crea_sesion_y_responde`.
-  - `test_historial_solo_visibles`.
-  - `test_cerrado_cierra_y_rechaza_siguiente_409`.
-  - `test_harness_desconocido_404`.
-  - `test_texto_largo_400_con_field`.
-  - `test_roles_invalidos_400`.
-  - `test_doble_mensaje_concurrente_409` (Review Focus 3): el agente falso bloquea con un `threading.Event`.
-  - `test_motor_caido_503_y_sesion_usable` (Review Focus 4).
-  - `test_timeout_504` (Review Focus 4).
-  - `test_error_formato_502_no_persiste`.
-  - `test_cola_llena_429_retry_after`.
-  - `test_health`.
-- [ ] **Step 2:** `uv run pytest paquetes/harness/tests/test_repo.py paquetes/harness/tests/test_api.py -q`. Expected: FAIL.
+- [ ] **Step 1: Write the failing tests** (`httpx.AsyncClient` con `ASGITransport` y agentes falsos): `test_store_round_trip`, `test_store_close`, `test_no_token_401`, `test_wrong_token_401`, `test_no_docs`, `test_creates_session_and_replies`, `test_history_only_visible`, `test_closed_closes_and_rejects_next_409`, `test_unknown_harness_404`, `test_session_of_other_harness_404`, `test_long_text_400_with_field`, `test_invalid_roles_400`, `test_concurrent_double_message_409` (Review Focus 2), `test_engine_down_503_and_session_usable` y `test_timeout_504` (Review Focus 3), `test_model_error_502_not_persisted`, `test_queue_full_429_retry_after`, `test_health`.
+- [ ] **Step 2:** `uv run pytest packages/harness/tests/test_store.py packages/harness/tests/test_api.py -q`. Expected: FAIL.
 - [ ] **Step 3:** Implementar.
 - [ ] **Step 4:** Mismo comando. Expected: PASS.
 - [ ] **Step 5:** `git commit -m "feat(api): sesiones RAG, errores y concurrencia"`
