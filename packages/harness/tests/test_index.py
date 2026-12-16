@@ -1,31 +1,12 @@
-import zlib
 from pathlib import Path
 
-import numpy as np
 import pytest
 
 from paceron_harness.rag.corpus import load_corpus
 from paceron_harness.rag.index import NO_RESULTS, Index, format_results
+from paceron_harness.testing import FakeEmbedder
 
 FIXTURE = Path(__file__).parent / "fixtures" / "corpus_mini"
-
-
-class FakeEmbedder:
-    """Bolsa de palabras hasheada a 64 dimensiones: determinista y sin descargas."""
-
-    name = "fake"
-
-    def __init__(self):
-        self.calls = 0
-
-    def encode(self, texts):
-        self.calls += 1
-        out = np.zeros((len(texts), 64), dtype=np.float32)
-        for i, t in enumerate(texts):
-            for word in t.lower().split():
-                out[i, zlib.crc32(word.encode()) % 64] += 1
-        norms = np.linalg.norm(out, axis=1, keepdims=True)
-        return out / np.where(norms == 0, 1, norms)
 
 
 @pytest.fixture(scope="module")

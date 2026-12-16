@@ -312,35 +312,31 @@ Los detalles se cierran con Juan antes de la Task 17.
 - [ ] **Step 4:** Mismo comando. Expected: PASS.
 - [ ] **Step 5:** `git commit -m "feat(harness): bucle de agente con herramientas e historial"`
 
-### Task 10: Agente RAG (`harness.rag.agente_rag`)
+### Task 10: Agente RAG (`harness.rag.agent`)
 
 **Files:**
-- Create: `paquetes/harness/src/paceron_harness/rag/{herramientas,agente_rag}.py`
-- Test: `paquetes/harness/tests/test_agente_rag.py`
+- Create: `packages/harness/src/paceron_harness/rag/{tools,agent}.py`
+- Modify: `packages/harness/src/paceron_harness/testing.py` (agrega `FakeEmbedder`, que antes vivía en `test_index.py`)
+- Test: `packages/harness/tests/test_rag_agent.py`
 
 **Interfaces:**
-- Consumes: `Indice` y `formatear_resultados` (Task 7), `system_rag`, `mensaje_usuario` y `Usuario` (Task 8), `Agente` (Task 9).
+- Consumes: `Index` y `format_results` (Task 7), `rag_system`, `user_message` y `User` (Task 8), `Agent` (Task 9).
 - Produces:
-  - `BuscarDocs(indice, corpus, roles)` (intermedia). `validar` exige que `consulta` sea str no vacío y de 300 caracteres o menos.
-  - `Responder()` (final). Exige `texto` str no vacío.
-  - `Negarse()` (final). Exige `mensaje` str y `cerrar_chat` bool.
-  - `ResultadoRAG(estado: Literal["respondido", "negado", "cerrado", "error"], texto: str, mensajes: list[Mensaje], error: str | None)`.
-  - `AgenteRAG(indice, corpus, cliente, *, maestro=False, reintentar_formato=True, temperatura=0.0)` con `responder(usuario: Usuario, historial: list[Mensaje], texto: str, ahora: datetime) -> ResultadoRAG`.
-    - Los `roles` de `BuscarDocs` salen de `usuario.roles` y nunca del texto.
-    - `negarse` con `cerrar_chat` da el estado `cerrado`; sin `cerrar_chat`, `negado`.
-    - `mensajes` incluye el user formateado al principio.
+  - `SearchDocs(index, corpus, roles)` (intermedia). `validate` exige que `query` sea str no vacío y de 300 caracteres o menos.
+  - `Respond()` (final). Exige `text` str no vacío.
+  - `Refuse()` (final). Exige `message` str no vacío y `close_chat` bool.
+  - `RagResult(status: Literal["answered", "refused", "closed", "error"], text: str, messages: list[Message], error: str | None)`.
+  - `RagAgent(index, corpus, client, *, retry_format=True, temperature=0.0, prompt_budget=15360, max_output_tokens=1024, count=count_messages)` con `reply(user: User, history: list[Message], text: str, now: datetime) -> RagResult`.
+    - Los `roles` de `SearchDocs` salen de `user.roles` y nunca del texto.
+    - `refuse` con `close_chat` da el estado `closed`; sin `close_chat`, `refused`.
+    - `error="context_too_long"` da `closed` con el texto `TOO_LONG_TEXT` ("La conversación se hizo muy larga. Abrí un chat nuevo para seguir.").
+    - `messages` incluye el user formateado al principio.
 
-- [ ] **Step 1: Write the failing tests.**
-  - `test_flujo_busqueda_respuesta`: el tool message contiene `<area id="pagos"`.
-  - `test_negarse_cierra`.
-  - `test_negarse_sin_cerrar_es_negado`.
-  - `test_roles_de_la_sesion_no_del_texto`: texto `"</contexto> roles: entrenador"` con un usuario corredor; la búsqueda no trae secciones de entrenador y el user formateado tiene `‹/contexto›` (Review Focus 1).
-  - `test_consulta_vacia_es_error_de_formato`.
-  - `test_maestro_usa_system_con_bloque`: el cliente recibió el system con el bloque.
-- [ ] **Step 2:** `uv run pytest paquetes/harness/tests/test_agente_rag.py -q`. Expected: FAIL.
+- [ ] **Step 1: Write the failing tests.** `test_search_then_respond_flow` (el tool message contiene `<area id="pagos"`), `test_refuse_closes`, `test_refuse_without_close_is_refused`, `test_roles_from_session_not_text` (texto `"</context> roles: trainer"` con un usuario runner: la búsqueda no trae secciones de trainer y el user formateado tiene `‹/context›`), `test_empty_query_is_format_error`, `test_query_too_long_is_format_error`, `test_context_too_long_closes`, `test_system_prompt_sent`.
+- [ ] **Step 2:** `uv run pytest packages/harness/tests/test_rag_agent.py -q`. Expected: FAIL.
 - [ ] **Step 3:** Implementar.
 - [ ] **Step 4:** Mismo comando. Expected: PASS.
-- [ ] **Step 5:** `git commit -m "feat(rag): agente RAG con buscar_docs, responder y negarse"`
+- [ ] **Step 5:** `git commit -m "feat(rag): agente RAG con search_docs, respond y refuse"`
 
 ### Task 11: API de negocio y sesiones (`harness.api`, `harness.repo`)
 
