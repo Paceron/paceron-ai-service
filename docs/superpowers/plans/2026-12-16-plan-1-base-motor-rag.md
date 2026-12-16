@@ -110,36 +110,29 @@ Los detalles se cierran con Juan antes de la Task 17.
 - [ ] **Step 4:** `uv run pytest packages/common -q`. Expected: PASS.
 - [ ] **Step 5:** `git add -A && git commit -m "chore: esqueleto del monorepo de IA y settings"`. El `.gitignore` cubre `.env`, `.venv*/`, `var/`, `__pycache__/`, `*.db*`, `.cache/`, `models/`, `bin/` y `.superpowers/`. Este plan entra en el mismo commit.
 
-### Task 2: Formato de salida del modelo (`comun.formato`)
+### Task 2: Formato de salida del modelo (`common.output_format`)
 
 **Files:**
-- Create: `paquetes/comun/src/paceron_comun/formato.py`
-- Test: `paquetes/comun/tests/test_formato.py`
+- Create: `packages/common/src/paceron_common/output_format.py`
+- Test: `packages/common/tests/test_output_format.py`
 
 **Interfaces:**
 - Produces:
-  - `LlamadaHerramienta(nombre: str, argumentos: dict)` y `RespuestaModelo(pensar: str, llamada: LlamadaHerramienta)`.
-  - `ErrorFormato(Exception)` con `.motivo: str`.
-  - `parsear_respuesta(texto: str) -> RespuestaModelo`.
-  - `render_respuesta(r: RespuestaModelo) -> str`.
-  - `render_respuesta(parsear_respuesta(t))` es idempotente para un `t` válido. El JSON va con `ensure_ascii=False` y `separators=(", ", ": ")`.
+  - `ToolCall(name: str, arguments: dict)` y `ModelResponse(thinking: str, call: ToolCall)` (dataclasses congeladas).
+  - `FormatError(Exception)` con `.reason: str`.
+  - `parse_response(text: str) -> ModelResponse`.
+  - `render_response(r: ModelResponse) -> str`.
+  - `render_response(parse_response(t))` es idempotente para un `t` válido. El JSON va con `ensure_ascii=False` y `separators=(", ", ": ")`.
 
 - [ ] **Step 1: Write the failing tests.**
-  - `test_parsea_valido`: `<pensar>Busco.</pensar>\n<tool_call>\n{"name": "buscar_docs", "arguments": {"consulta": "cuota"}}\n</tool_call>` da `pensar == "Busco."`, `llamada.nombre == "buscar_docs"` y `argumentos == {"consulta": "cuota"}`.
-  - `test_ida_y_vuelta`: `render_respuesta(parsear_respuesta(t)) == t`.
+  - `test_parses_valid`: `<thinking>Busco.</thinking>\n<tool_call>\n{"name": "search_docs", "arguments": {"query": "cuota"}}\n</tool_call>` da `thinking == "Busco."`, `call.name == "search_docs"` y `arguments == {"query": "cuota"}`.
+  - `test_round_trip`: `render_response(parse_response(t)) == t`.
   - `test_unicode`: tildes y ñ salen tal cual.
-  - Casos con `ErrorFormato`, cada uno en su test:
-    - falta `<pensar>`;
-    - dos `<tool_call>`;
-    - JSON inválido;
-    - texto fuera de los tags (que no sea espacio en blanco);
-    - falta `name`;
-    - `arguments` que no es un objeto;
-    - `<pensar>` vacío.
-- [ ] **Step 2:** `uv run pytest paquetes/comun/tests/test_formato.py -q`. Expected: FAIL.
-- [ ] **Step 3:** Implementar `parsear_respuesta` con una sola regex anclada (`^\s*<pensar>(.+?)</pensar>\s*<tool_call>\s*(\{.*\})\s*</tool_call>\s*$`, con DOTALL) más `json.loads`.
+  - Casos con `FormatError`, cada uno en su test: falta `<thinking>`; dos `<tool_call>`; JSON inválido; texto fuera de los tags (que no sea espacio en blanco); falta `name`; `arguments` que no es un objeto; `<thinking>` vacío.
+- [ ] **Step 2:** `uv run pytest packages/common/tests/test_output_format.py -q`. Expected: FAIL.
+- [ ] **Step 3:** Implementar `parse_response` con una sola regex anclada (`^\s*<thinking>(.+?)</thinking>\s*<tool_call>\s*(\{.*\})\s*</tool_call>\s*$`, con DOTALL) más `json.loads`.
 - [ ] **Step 4:** Mismo comando. Expected: PASS.
-- [ ] **Step 5:** `git commit -m "feat(comun): parser del formato pensar + tool_call"`
+- [ ] **Step 5:** `git commit -m "feat(common): parser del formato thinking + tool_call"`
 
 ### Task 3: Mensajes, trazas y tokens (`comun.mensajes`, `comun.traza`, `comun.tokens`)
 
