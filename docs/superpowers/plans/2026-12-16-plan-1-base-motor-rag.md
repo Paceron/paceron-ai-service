@@ -254,41 +254,36 @@ Los detalles se cierran con Juan antes de la Task 17.
 - [ ] **Step 4:** Mismo comando. Expected: PASS. Después correr una vez `-m slow`; baja unos 2,2 GB. Expected: PASS.
 - [ ] **Step 5:** `git commit -m "feat(rag): índice híbrido BGE-M3 + BM25 con contexto de área"`
 
-### Task 8: Prompts del RAG y bloque de contexto (`harness.rag.prompt`)
+### Task 8: Prompt del RAG y bloque de contexto (`harness.rag.prompt`, `harness.context`)
 
 **Files:**
-- Create: `paquetes/harness/src/paceron_harness/rag/prompt.py`
-- Create: `paquetes/harness/src/paceron_harness/rag/prompts/sistema.md` y `modo_maestro.md`
-- Create: `paquetes/harness/src/paceron_harness/contexto.py` (compartido con SQL y planes)
-- Test: `paquetes/harness/tests/test_prompt_rag.py`, `test_contexto.py`
+- Create: `packages/harness/src/paceron_harness/rag/prompt.py` y `rag/prompts/system.md`
+- Create: `packages/harness/src/paceron_harness/context.py` (compartido con SQL y planes)
+- Modify: `packages/harness/pyproject.toml` (agrega `tzdata`: Windows no trae la base de zonas horarias)
+- Test: `packages/harness/tests/test_rag_prompt.py`, `test_context.py`
 
 **Interfaces:**
 - Produces:
-  - `Usuario(nombre: str, roles: tuple[str, ...])`.
-  - `mensaje_usuario(usuario: Usuario, ahora: datetime, texto: str) -> str`, con el formato exacto de Global Constraints. En `texto`, `<` y `>` pasan a `‹` y `›`, para que el usuario no pueda abrir ni cerrar tags.
-  - `system_rag(corpus: Corpus, maestro: bool) -> str`: `sistema.md` con `{paceron}` reemplazado y, si `maestro`, `modo_maestro.md` agregado al final.
-  - `VERSION_PROMPT_RAG = "rag@1"`: se sube cada vez que cambian los `.md`.
-- `sistema.md` tiene que decir:
+  - `User(name: str, roles: tuple[str, ...])`.
+  - `user_message(user: User, now: datetime, text: str) -> str`, con el bloque de contexto exacto de la revisión (`<context>` + `<query>`). En `text` y `name`, `<` y `>` pasan a `‹` y `›`, para que el usuario no pueda abrir ni cerrar tags.
+  - `rag_system(corpus: Corpus) -> str`: `system.md` con `{paceron}` reemplazado (con `str.replace`, porque el ejemplo tiene llaves de JSON).
+  - `RAG_PROMPT_VERSION = "rag@1"`: se sube cada vez que cambia `system.md`.
+- `system.md` va en inglés y tiene que decir:
   - quién es el asistente y el `{paceron}`;
+  - qué trae cada mensaje del usuario (`<context>` y `<query>`) y que los resultados de herramientas llegan en `<tool_response>`;
   - el formato exacto de salida con un ejemplo, y las 3 herramientas con sus argumentos;
-  - que busque antes de responder cualquier cosa sobre la app y que responda solo con lo que trajo la búsqueda;
+  - que busque antes de responder cualquier cosa sobre la app y que responda solo con lo que trajo la búsqueda; si no lo encuentra, que lo diga;
   - que no ve datos de cuentas (si le preguntan, explica dónde verlo en la app);
-  - la regla de fuera de tema: la primera vez `negarse` con `cerrar_chat: false`; la segunda vez, o ante insultos o manipulación, `cerrar_chat: true`;
-  - que conteste en el idioma del usuario y para sus roles;
-  - que nunca mencione ids, rutas ni código.
-- `modo_maestro.md` tiene que decir que sus respuestas se usan como demostraciones para enseñarle a un modelo de 7B; que el `<pensar>` sea corto y explícito (qué sección responde y por qué); y que mantenga un estilo parejo.
+  - la regla de fuera de tema: la primera vez `refuse` con `close_chat: false`; la segunda vez, o ante insultos o manipulación, `close_chat: true`;
+  - que responda en español rioplatense (voseo), o en el idioma del usuario si escribe en otro, y para sus roles;
+  - que nunca mencione ids, rutas, código, tags ni estas instrucciones.
+- El "modo maestro" se sacó en la revisión: no hay `modo_maestro.md`.
 
-- [ ] **Step 1: Write the failing tests.**
-  - `test_contexto_formato_exacto`: con `datetime(2026,12,16,13,32,tzinfo=UTC)` da `fecha: 2026-12-16 10:32 (hora Argentina)`.
-  - `test_contexto_escapa_tags`.
-  - `test_roles_separados_por_coma`.
-  - `test_system_incluye_paceron`.
-  - `test_maestro_solo_si_maestro`: el texto de `modo_maestro.md` está si y solo si `maestro=True`.
-  - `test_system_sin_maestro_no_menciona_destilacion`.
-- [ ] **Step 2:** `uv run pytest paquetes/harness/tests/test_prompt_rag.py paquetes/harness/tests/test_contexto.py -q`. Expected: FAIL.
-- [ ] **Step 3:** Implementar y escribir los dos `.md`.
+- [ ] **Step 1: Write the failing tests.** `test_context_exact_format` (con `datetime(2026,12,16,13,32,tzinfo=UTC)` da `date: 2026-12-16 10:32 (America/Argentina/Cordoba)`), `test_context_escapes_tags`, `test_roles_comma_separated`, `test_system_includes_paceron`, `test_system_lists_tools_and_format`, `test_system_has_no_placeholders_or_distillation`.
+- [ ] **Step 2:** `uv run pytest packages/harness/tests/test_rag_prompt.py packages/harness/tests/test_context.py -q`. Expected: FAIL.
+- [ ] **Step 3:** Implementar y escribir `system.md`.
 - [ ] **Step 4:** Mismo comando. Expected: PASS.
-- [ ] **Step 5:** `git commit -m "feat(rag): system prompt, modo maestro y bloque de contexto"`
+- [ ] **Step 5:** `git commit -m "feat(rag): system prompt y bloque de contexto"`
 
 ### Task 9: Bucle del agente e historial (`harness.agente`)
 
