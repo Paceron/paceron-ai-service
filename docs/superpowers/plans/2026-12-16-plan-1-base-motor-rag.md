@@ -155,37 +155,28 @@ Los detalles se cierran con Juan antes de la Task 17.
 - [ ] **Step 4:** Mismo comando. Expected: PASS.
 - [ ] **Step 5:** `git commit -m "feat(common): mensajes, trazas y conteo de tokens"`
 
-### Task 4: Clientes de chat (`motor.clientes`)
+### Task 4: Clientes de chat (`engine.clients`)
 
 **Files:**
-- Create: `paquetes/motor/src/paceron_motor/clientes.py`
-- Test: `paquetes/motor/tests/test_clientes.py`
+- Create: `packages/engine/src/paceron_engine/clients.py`
+- Test: `packages/engine/tests/test_clients.py`
 
 **Interfaces:**
-- Consumes: `a_proveedor` (Task 3).
+- Consumes: `to_provider` (Task 3).
 - Produces:
-  - `Completado(texto: str, tokens_in: int, tokens_out: int, costo_usd: float | None, modelo: str)`.
-  - `ErrorMotor(Exception)` con `.timeout: bool` y `.disponible: bool`.
-  - `class ClienteChat(Protocol)` con `completar(mensajes: list[Mensaje], *, max_tokens: int, temperatura: float, top_p: float = 1.0) -> Completado` y `sano() -> bool`.
-  - `ClienteOpenAICompat(base_url: str, modelo: str, *, api_key: str | None = None, extra_body: dict | None = None, soporta_rol_tool: bool = True, timeout_s: float = 120, transport: httpx.BaseTransport | None = None)`. Hace POST a `{base_url}/chat/completions`. `sano()` hace GET a `{base_url sin /v1}/health`, salvo OpenRouter, que siempre da True.
-  - `cliente_openrouter(key: str, modelo: str, **kw) -> ClienteOpenAICompat`:
-    - URL `https://openrouter.ai/api/v1` y `soporta_rol_tool=False`;
-    - `extra_body={"provider": {"data_collection": "deny"}, "reasoning": {"enabled": False}, "usage": {"include": True}}`;
-    - `costo_usd` sale de `usage.cost`.
-  - `cliente_llamacpp(url: str, lora_id: int | None, total_loras: int) -> ClienteOpenAICompat`: manda `extra_body={"lora": [{"id": i, "scale": 1.0 if i == lora_id else 0.0} for i in range(total_loras)]}`.
+  - `Completion(text: str, tokens_in: int, tokens_out: int, cost_usd: float | None, model: str)`.
+  - `EngineError(Exception)` con `.timeout: bool` y `.available: bool`. Timeout → `timeout=True`; red caída, 5xx, 429, 401, 402 y 403 → `available=False`; otro 4xx o respuesta sin `choices` → `available=True` (es un problema del pedido).
+  - `class ChatClient(Protocol)` con `complete(messages: list[Message], *, max_tokens: int, temperature: float, top_p: float = 1.0) -> Completion` y `healthy() -> bool`.
+  - `OpenAICompatClient(base_url: str, model: str, *, api_key: str | None = None, extra_body: dict | None = None, supports_tool_role: bool = False, timeout_s: float = 120, transport: httpx.BaseTransport | None = None)`. Hace POST a `{base_url}/chat/completions`. `healthy()` hace GET a `{base_url sin /v1}/health`, salvo OpenRouter, que siempre da True.
+  - `openrouter_client(key: str, model: str, **kw) -> OpenAICompatClient`: URL `https://openrouter.ai/api/v1`; `extra_body={"provider": {"data_collection": "deny"}, "reasoning": {"effort": "none"}}`; `cost_usd` sale de `usage.cost` (OpenRouter ya lo incluye siempre; `usage.include` está deprecado).
+  - `llamacpp_client(url: str, lora_id: int | None, total_loras: int, **kw) -> OpenAICompatClient`: manda `extra_body={"lora": [{"id": i, "scale": 1.0 if i == lora_id else 0.0} for i in range(total_loras)]}`.
+  - Todos los clientes mandan los resultados de herramientas como `user` con `<tool_response>`: es byte a byte lo que arma la plantilla de chat de Qwen para el rol `tool`, y OpenRouter exige `tool_call_id` para ese rol.
 
-- [ ] **Step 1: Write the failing tests** (con `httpx.MockTransport`):
-  - `test_manda_mensajes_y_parsea`.
-  - `test_openrouter_manda_deny_y_sin_razonamiento`: inspecciona el body.
-  - `test_openrouter_convierte_tool_a_user`.
-  - `test_llamacpp_enciende_solo_su_lora`.
-  - `test_timeout_da_error_motor_timeout`.
-  - `test_5xx_da_error_motor_no_disponible`.
-  - `test_costo_de_usage`.
-- [ ] **Step 2:** `uv run pytest paquetes/motor -q`. Expected: FAIL.
-- [ ] **Step 3:** Implementar con `httpx.Client`. Antes de fijar `reasoning: {"enabled": false}`, confirmar el nombre del parámetro en https://openrouter.ai/docs/api-reference/parameters; si difiere, usar el documentado y ajustar el test.
+- [ ] **Step 1: Write the failing tests** (con `httpx.MockTransport`): `test_sends_messages_and_parses`, `test_openrouter_sends_deny_and_no_reasoning`, `test_tool_becomes_user`, `test_llamacpp_enables_only_its_lora`, `test_timeout_gives_engine_error_timeout`, `test_5xx_gives_engine_unavailable`, `test_400_is_request_error`, `test_cost_from_usage`, `test_healthy_uses_root_health`.
+- [ ] **Step 2:** `uv run pytest packages/engine -q`. Expected: FAIL.
+- [ ] **Step 3:** Implementar con `httpx.Client`.
 - [ ] **Step 4:** Mismo comando. Expected: PASS.
-- [ ] **Step 5:** `git commit -m "feat(motor): clientes OpenAI-compat, OpenRouter y llama.cpp"`
+- [ ] **Step 5:** `git commit -m "feat(engine): clientes OpenAI-compat, OpenRouter y llama.cpp"`
 
 ### Task 5: Router de modelos (`motor.router`)
 
