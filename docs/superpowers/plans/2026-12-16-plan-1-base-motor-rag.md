@@ -134,31 +134,26 @@ Los detalles se cierran con Juan antes de la Task 17.
 - [ ] **Step 4:** Mismo comando. Expected: PASS.
 - [ ] **Step 5:** `git commit -m "feat(common): parser del formato thinking + tool_call"`
 
-### Task 3: Mensajes, trazas y tokens (`comun.mensajes`, `comun.traza`, `comun.tokens`)
+### Task 3: Mensajes, trazas y tokens (`common.messages`, `common.trace`, `common.tokens`)
 
 **Files:**
-- Create: `paquetes/comun/src/paceron_comun/{mensajes,traza,tokens}.py`
-- Test: `paquetes/comun/tests/test_mensajes.py`, `test_traza.py`, `test_tokens.py`
+- Create: `packages/common/src/paceron_common/{messages,trace,tokens}.py`
+- Test: `packages/common/tests/test_messages.py`, `test_trace.py`, `test_tokens.py`
 
 **Interfaces:**
 - Produces:
-  - `Mensaje = dict`, con `role` en `system|user|assistant|tool` y `content: str`.
-  - `envolver_resultado(texto: str) -> str`: devuelve `"<tool_response>\n" + texto + "\n</tool_response>"`.
-  - `a_proveedor(mensajes: list[Mensaje], soporta_rol_tool: bool) -> list[Mensaje]`. Si `soporta_rol_tool` es False, cada `tool` pasa a `{"role": "user", "content": envolver_resultado(c)}`. Si es True, los deja igual.
-  - `Traza` (dataclass) con `id, escenario, harness, modelo, proveedor, version_prompt, hash_corpus, mensajes, tokens: dict, costo_usd: float, chequeos: dict[str, bool], fecha: str`. Métodos `.a_json() -> str` y `Traza.desde_json(s) -> Traza`.
-  - `contar_tokens(texto: str) -> int`: usa el `tokenizer.json` de `Qwen/Qwen2.5-7B-Instruct` vía `tokenizers` (se baja una vez con `hf_hub_download` y queda en caché).
-  - `contar_mensajes(mensajes) -> int`: suma el contenido más 4 tokens por mensaje (los delimitadores de la plantilla).
+  - `Message = dict`, con `role` en `system|user|assistant|tool` y `content: str`.
+  - `wrap_tool_result(text: str) -> str`: devuelve `"<tool_response>\n" + text + "\n</tool_response>"`.
+  - `to_provider(messages: list[Message], supports_tool_role: bool) -> list[Message]`. Si `supports_tool_role` es False, cada `tool` pasa a `{"role": "user", "content": wrap_tool_result(c)}`. Si es True, los deja igual. Nunca modifica la lista de entrada.
+  - `Trace` (dataclass) con `id, scenario, harness, model, provider, prompt_version, corpus_hash, messages, tokens: dict, cost_usd: float, checks: dict[str, bool], created_at: str`. Métodos `.to_json() -> str` (una línea, `ensure_ascii=False`, para JSONL) y `Trace.from_json(s) -> Trace`.
+  - `count_tokens(text: str) -> int`: usa el `tokenizer.json` de `Qwen/Qwen2.5-7B-Instruct` vía `tokenizers` (se baja una vez con `hf_hub_download` y queda en caché).
+  - `count_messages(messages) -> int`: suma el contenido más 4 tokens por mensaje (los delimitadores de la plantilla).
 
-- [ ] **Step 1: Write the failing tests.**
-  - `test_tool_a_user_envuelto`.
-  - `test_tool_se_mantiene_si_soporta`.
-  - `test_traza_ida_y_vuelta_json`, con tildes.
-  - `test_contar_tokens_hola` (`contar_tokens("hola") >= 1` y menor que 5).
-  - `test_contar_mensajes_suma_overhead`.
-- [ ] **Step 2:** `uv run pytest paquetes/comun -q`. Expected: FAIL.
+- [ ] **Step 1: Write the failing tests.** `test_tool_becomes_wrapped_user`, `test_tool_kept_when_supported`, `test_input_not_mutated`, `test_trace_json_round_trip` (con tildes, una sola línea), `test_count_tokens_hola` (`1 <= count_tokens("hola") < 5`), `test_count_messages_adds_overhead`.
+- [ ] **Step 2:** `uv run pytest packages/common -q`. Expected: FAIL.
 - [ ] **Step 3:** Implementar.
 - [ ] **Step 4:** Mismo comando. Expected: PASS.
-- [ ] **Step 5:** `git commit -m "feat(comun): mensajes, trazas y conteo de tokens"`
+- [ ] **Step 5:** `git commit -m "feat(common): mensajes, trazas y conteo de tokens"`
 
 ### Task 4: Clientes de chat (`motor.clientes`)
 
