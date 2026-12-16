@@ -204,32 +204,29 @@ Los detalles se cierran con Juan antes de la Task 17.
 ### Task 6: Corpus: modelo, carga y validación (`harness.rag.corpus`)
 
 **Files:**
-- Create: `paquetes/harness/src/paceron_harness/rag/{__init__,corpus}.py`
-- Create: `paquetes/harness/tests/fixtures/corpus_mini/{00-paceron.md,10-pagos.md,20-equipos.md}`, con contenido inventado que respeta los rangos de tokens.
-- Test: `paquetes/harness/tests/test_corpus.py`
+- Create: `packages/harness/src/paceron_harness/{__init__,rag/__init__,rag/corpus}.py`
+- Create: `packages/harness/tests/fixtures/corpus_mini/{00-paceron.md,10-pagos.md,20-equipos.md}`, con contenido inventado que respeta los rangos de tokens.
+- Test: `packages/harness/tests/test_corpus.py`
 
 **Interfaces:**
 - Produces:
-  - `Area(id, titulo, texto)` y `Seccion(id, area, titulo, rol, fuente, texto)`.
-  - `Corpus(paceron: str, areas: dict[str, Area], secciones: list[Seccion], hash: str)`.
-  - `cargar_corpus(directorio: Path) -> Corpus`. Lee todos los `.md` ordenados. `00-paceron.md` trae un `<paceron>`. Cada archivo de área trae un `<area id titulo>` y N `<seccion id area titulo rol fuente>`. El hash es sha256 del contenido concatenado.
-  - `validar_corpus(c: Corpus, contar=contar_tokens) -> list[str]` devuelve la lista de problemas; vacía si está bien. Chequea:
-    - ids únicos;
-    - `seccion.area` existe;
-    - `rol` está en {corredor, entrenador, ambos};
-    - `<paceron>` tiene 300 tokens o menos;
+  - `Area(id, title, text)` y `Section(id, area, title, role, source, text)` (dataclasses congeladas).
+  - `Corpus(paceron: str, areas: dict[str, Area], sections: list[Section], hash: str)`.
+  - `CorpusError(Exception)`: problema de estructura al cargar (tag sin cerrar, atributo obligatorio que falta, texto fuera de los tags), con el nombre del archivo.
+  - `load_corpus(directory: Path) -> Corpus`. Lee todos los `.md` ordenados por nombre. `00-paceron.md` trae un `<paceron>`. Cada archivo de área trae un `<area id="" title="">` y N `<section id="" area="" title="" role="" source="">`. Fuera de los tags solo se permiten espacios y comentarios `<!-- -->`. El hash es sha256 del contenido concatenado.
+  - `validate_corpus(c: Corpus, count=count_tokens) -> list[str]` devuelve la lista de problemas; vacía si está bien. Chequea:
+    - ids únicos (áreas y secciones);
+    - `section.area` existe;
+    - `role` está en {runner, trainer, both};
+    - `<paceron>` existe y tiene 300 tokens o menos;
     - cada área tiene entre 150 y 250 tokens;
     - cada sección tiene 1.000 tokens o menos y no está vacía;
-    - el texto no contiene `<tool_call>`, `<pensar>` ni `<contexto>`.
-  - `cobertura(c: Corpus, rutas_app: list[str]) -> list[str]`: rutas de `app/` sin ninguna sección cuya `fuente` las mencione.
-  - CLI de la Task 12: `paceron-ia corpus validar` y `paceron-ia corpus cobertura --front <ruta>`. La cobertura lista los `app/**/*.jsx` que no son `_layout`.
+    - ningún texto contiene `<tool_call>`, `<thinking>`, `<context>`, `<query>` ni `<tool_response>`.
+  - `coverage(c: Corpus, app_routes: list[str]) -> list[str]`: rutas de `app/` sin ninguna sección cuya `source` las mencione (`source` puede listar varias rutas separadas por coma).
+  - CLI de la Task 12: `paceron-ai corpus validate` y `paceron-ai corpus coverage --front <ruta>`. La cobertura lista los `app/**/*.jsx` que no son `_layout`.
 
-- [ ] **Step 1: Write the failing tests.**
-  - `test_carga_fixture`: 1 área de pagos, N secciones y `paceron` no vacío.
-  - `test_hash_cambia_si_cambia_texto`.
-  - Un test por cada regla de `validar_corpus`, con corpus armados en `tmp_path`.
-  - `test_cobertura_detecta_ruta_sin_seccion`.
-- [ ] **Step 2:** `uv run pytest paquetes/harness/tests/test_corpus.py -q`. Expected: FAIL.
+- [ ] **Step 1: Write the failing tests.** `test_loads_fixture` (2 áreas, N secciones, `paceron` no vacío, el fixture valida sin problemas con el tokenizer real), `test_hash_changes_with_text`, un test por cada regla de `validate_corpus` (corpus armados en `tmp_path`, con un contador de palabras falso), `test_text_outside_tags_is_error`, `test_missing_attribute_is_error`, `test_coverage_finds_route_without_section`.
+- [ ] **Step 2:** `uv run pytest packages/harness/tests/test_corpus.py -q`. Expected: FAIL.
 - [ ] **Step 3:** Implementar. Parsear con regex sobre los tags; los atributos van entre comillas dobles.
 - [ ] **Step 4:** Mismo comando. Expected: PASS.
 - [ ] **Step 5:** `git commit -m "feat(rag): carga y validación del corpus"`
