@@ -1,0 +1,19 @@
+# Secretos
+.env
+.env.*
+!.env.example
+
+# Entornos y caches
+.venv*/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.cache/
+.superpowers/
+
+# Datos locales y binarios
+var/
+*.db
+*.db-*
+models/
+bin/

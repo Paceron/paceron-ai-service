@@ -1,0 +1,23 @@
+[project]
+name = "paceron-ai-service"
+version = "0.1.0"
+description = "Monorepo de IA de Paceron: entrenamiento, inferencia y harness."
+requires-python = ">=3.12,<3.13"
+license = "Apache-2.0"
+dependencies = []
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["packages/*"]
+
+[dependency-groups]
+dev = ["pytest>=8.3", "pytest-asyncio>=0.24"]
+
+[tool.pytest.ini_options]
+addopts = "--import-mode=importlib"
+testpaths = ["packages"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+markers = ["slow: descarga modelos o tarda; se corre con -m slow"]

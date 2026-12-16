@@ -1,0 +1,25 @@
+[project]
+name = "paceron-training"
+version = "0.1.0"
+description = "Escenarios, generación de trazas, pistas, filtro, dataset, SDFT y publicación."
+requires-python = ">=3.12,<3.13"
+dependencies = ["paceron-common", "paceron-engine", "paceron-harness"]
+
+[project.optional-dependencies]
+# Solo Linux (RunPod). Las versiones se alinean con el notebook del paper en la Task 21.
+gpu = [
+    "torch; sys_platform == 'linux'",
+    "transformers; sys_platform == 'linux'",
+    "peft; sys_platform == 'linux'",
+    "bitsandbytes; sys_platform == 'linux'",
+    "accelerate; sys_platform == 'linux'",
+]
+
+[tool.uv.sources]
+paceron-common = { workspace = true }
+paceron-engine = { workspace = true }
+paceron-harness = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.9,<0.14"]
+build-backend = "uv_build"

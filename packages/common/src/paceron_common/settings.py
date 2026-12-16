@@ -1,0 +1,94 @@
+"""Configuración del servicio, leída de variables de entorno (o de un .env que carga quien arranca)."""
+
+from __future__ import annotations
+
+import logging
+import os
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+
+log = logging.getLogger(__name__)
+
+_MODEL_PREFIX = "PACERON_MODEL_"
+
+
+class SettingsError(Exception):
+    """Falta una variable obligatoria o tiene un valor inválido."""
+
+
+def _int(env: Mapping[str, str], name: str, default: int) -> int:
+    raw = env.get(name)
+    if raw is None or raw.strip() == "":
+        return default
+    try:
+        return int(raw)
+    except ValueError:
+        raise SettingsError(f"{name} tiene que ser un entero (vino {raw!r})") from None
+
+
+def _list(raw: str | None) -> tuple[str, ...]:
+    if not raw:
+        return ()
+    return tuple(p.strip() for p in raw.split(",") if p.strip())
+
+
+@dataclass(frozen=True)
+class Settings:
+    service_token: str
+    admin_token: str
+    engine: str = "openrouter"
+    engine_url: str = "http://127.0.0.1:8099/v1"
+    adapters: tuple[str, ...] = ()
+    models_by_harness: dict[str, str] = field(default_factory=dict)
+    openrouter_key: str | None = None
+    openrouter_model: str = "deepseek/deepseek-chat-v3.1"
+    db: str = "var/paceron.db"
+    cache: str = "~/.cache/paceron-ai"
+    corpus: str = "corpus/rag"
+    embedder_device: str = "cpu"
+    parallel: int = 2
+    max_queue: int = 20
+    timeout_s: int = 120
+    max_text: int = 1000
+    max_model_len: int = 16384
+    max_output_tokens: int = 1024
+
+    @classmethod
+    def from_env(cls, env: Mapping[str, str] | None = None) -> Settings:
+        env = os.environ if env is None else env
+
+        service_token = (env.get("AI_SERVICE_TOKEN") or "").strip()
+        if not service_token:
+            raise SettingsError("Falta AI_SERVICE_TOKEN: sin token el servicio no arranca.")
+        admin_token = (env.get("AI_ADMIN_TOKEN") or "").strip()
+        if not admin_token:
+            log.warning("AI_ADMIN_TOKEN no está definido: el admin usa el token de servicio.")
+            admin_token = service_token
+
+        models = {
+            k[len(_MODEL_PREFIX):].lower(): v.strip()
+            for k, v in env.items()
+            if k.startswith(_MODEL_PREFIX) and v.strip()
+        }
+
+        d = cls.__dataclass_fields__
+        return cls(
+            service_token=service_token,
+            admin_token=admin_token,
+            engine=env.get("PACERON_ENGINE", d["engine"].default),
+            engine_url=env.get("PACERON_ENGINE_URL", d["engine_url"].default),
+            adapters=_list(env.get("PACERON_ADAPTERS")),
+            models_by_harness=models,
+            openrouter_key=env.get("OPENROUTER_API_KEY") or None,
+            openrouter_model=env.get("PACERON_OPENROUTER_MODEL", d["openrouter_model"].default),
+            db=env.get("PACERON_DB", d["db"].default),
+            cache=env.get("PACERON_CACHE", d["cache"].default),
+            corpus=env.get("PACERON_CORPUS", d["corpus"].default),
+            embedder_device=env.get("PACERON_EMBEDDER_DEVICE", d["embedder_device"].default),
+            parallel=_int(env, "PACERON_PARALLEL", d["parallel"].default),
+            max_queue=_int(env, "PACERON_MAX_QUEUE", d["max_queue"].default),
+            timeout_s=_int(env, "PACERON_TIMEOUT_S", d["timeout_s"].default),
+            max_text=_int(env, "PACERON_MAX_TEXT", d["max_text"].default),
+            max_model_len=_int(env, "PACERON_MAX_MODEL_LEN", d["max_model_len"].default),
+            max_output_tokens=_int(env, "PACERON_MAX_OUTPUT_TOKENS", d["max_output_tokens"].default),
+        )

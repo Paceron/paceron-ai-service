@@ -1,0 +1,13 @@
+[project]
+name = "paceron-engine"
+version = "0.1.0"
+description = "Motor de inferencia: recursos, clientes, router, descarga y lanzamiento."
+requires-python = ">=3.12,<3.13"
+dependencies = ["paceron-common", "httpx>=0.27", "psutil>=6"]
+
+[tool.uv.sources]
+paceron-common = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.9,<0.14"]
+build-backend = "uv_build"
