@@ -53,6 +53,19 @@ CASES = [
     ("cambiar mi foto de perfil", R, "cuenta-perfil"),
     ("aceptar una invitación", R, "equipos-invitaciones-recibidas"),
     ("salir de mi grupo", R, "grupos-corredor|equipos-detalle-corredor"),
+    # Negativos: lo que el corredor no puede hacer tiene que encontrarse igual.
+    ("hola como borro un equipo", R, "equipos-permisos-corredor"),
+    ("puedo expulsar a un compañero de equipo?", R, "equipos-permisos-corredor"),
+    ("cómo me salgo de un equipo", R, "equipos-permisos-corredor"),
+    ("cómo elimino mi equipo", T, "equipos-eliminar"),
+    ("no puedo eliminar el equipo, dice miembros activos", T, "equipos-eliminar"),
+    ("cómo saco a un corredor del equipo", T, "equipos-gestion-corredores"),
+    ("cuánto dura el código para recuperar la contraseña", R, "cuenta-contrasena"),
+    ("no me deja dar de baja el perfil de entrenador", T, "roles-baja-entrenador"),
+    ("cuántos días puede tener un plan", T, "catalogo-planes"),
+    ("cómo borro mi cuenta", R, "cuenta-baja"),
+    ("cómo exporto mis datos a Strava", R, "entrenar-otras-apps"),
+    ("se puede conectar con mi reloj garmin", R, "entrenar-otras-apps"),
 ]
 
 

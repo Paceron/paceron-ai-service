@@ -34,4 +34,6 @@ Si sos corredor y necesitás algo del entrenador (crear un equipo, armar un plan
 
 <section id="roles-baja-entrenador" area="roles" title="Dar de baja el perfil de entrenador" role="trainer" source="app/(tabs)/profile/index.jsx">
 Si ya no querés ser entrenador, entrá a Mi perfil con el perfil de entrenador activo, bajá hasta Zona de peligro y tocá Dar de baja perfil de entrenador. Confirmá con Dar de baja. Dejás de tener acceso a las funciones de entrenador y volvés a ver solo tu perfil de corredor; tu cuenta sigue activa. Podés volver a activarlo cuando quieras con Volverse Entrenador.
+
+No podés dar de baja el perfil de entrenador mientras seas entrenador de equipos activos: primero eliminá esos equipos (para eso tienen que quedar sin corredores).
 </section>

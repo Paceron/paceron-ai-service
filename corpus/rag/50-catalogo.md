@@ -17,13 +17,15 @@ Entrá a Catálogo, pestaña Sesiones, y tocá Crear sesión. Poné un Nombre (p
 
 Para sumar ejercicios usá el Catálogo de ejercicios que aparece al costado: en la web arrastrá un ejercicio a la lista; en el celular mantenelo presionado. Si te falta uno, tocá Crear ejercicio desde ahí mismo. En cada fila elegí el Rol: Entrada en calor, Ejercicio Principal o Vuelta a la calma. Si el ejercicio se repite, marcá Serie repetida y cargá las repeticiones y el descanso en minutos entre series. Para cambiar el orden, mantené presionada una fila y arrastrala. Con Quitar ejercicio la sacás.
 
+Una sesión tiene que tener al menos un ejercicio de cada rol (entrada en calor, principal y vuelta a la calma); si falta alguno, la app te avisa cuál y no te deja guardarla.
+
 Tocá Crear sesión para guardarla. Desde Más opciones de cada sesión podés Editar, Clonar o Eliminar. Si editás una sesión que ya asignaste en un calendario, los días ya asignados no cambian.
 </section>
 
 <section id="catalogo-planes" area="catalogo" title="Crear y editar planes de entrenamiento" role="trainer" source="app/(tabs)/training-plans/create.jsx, app/(tabs)/training-plans/[planId]/index.jsx, app/(tabs)/training-plans/[planId]/edit.jsx">
 Entrá a Catálogo, pestaña Planes, y tocá Crear plan. Completá Nombre del plan (por ejemplo "Base 5K — nivel inicial") y una descripción opcional sobre para quién es y qué objetivo tiene.
 
-En Días del plan elegí la Cantidad de días o usá Agregar día y Quitar último día. En cada día cargá sesiones del catálogo o una actividad; un día sin nada queda como día de descanso. Tocá Crear plan para guardarlo.
+En Días del plan elegí la Cantidad de días o usá Agregar día y Quitar último día. Un plan tiene entre 2 y 31 días. En cada día cargá sesiones del catálogo o una actividad; un día sin nada queda como día de descanso. Tocá Crear plan para guardarlo.
 
 Al abrir un plan ves Sobre el plan y sus días, en vista Calendario o Lista, y podés filtrar por actividades, descansos u otras. Ahí tenés:
 - Editar: cambiar datos y días, y Guardar cambios.

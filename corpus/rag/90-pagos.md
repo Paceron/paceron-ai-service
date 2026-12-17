@@ -11,7 +11,7 @@ Si tu equipo cobra cuota, la pagás así:
 
 En Mi cuota ves si tu membresía está activa, la Próxima cuota con su vencimiento y las cuotas pagadas. El pago va a la cuenta de Mercado Pago del entrenador del equipo.
 
-Al unirte a un equipo con cuota no se te cobra nada hasta que el entrenador te acepta; después tenés que completar el primer pago para activar tu membresía. Si tu cuota está vencida, mientras tengas deuda no vas a poder salir del equipo. Si dice "No pudimos iniciar el pago", puede que el equipo todavía no esté listo para cobrar: probá de nuevo en un rato. Si el equipo no tiene cuota mensual, tu membresía no requiere ningún pago.
+Al unirte a un equipo con cuota no se te cobra nada hasta que el entrenador te acepta; después tenés que completar el primer pago para activar tu membresía. La primera cuota vence el día que entrás al equipo y las siguientes vencen una vez por mes desde esa fecha. Si una cuota pasa su vencimiento sin pagarse, queda vencida y tu membresía figura como Vencido. Si dice "No pudimos iniciar el pago", puede que el equipo todavía no esté listo para cobrar: probá de nuevo en un rato. Si el equipo no tiene cuota mensual, tu membresía no requiere ningún pago.
 </section>
 
 <section id="pagos-finanzas" area="pagos" title="Historial de pagos y comprobantes" role="both" source="app/(tabs)/profile/payments.jsx">
@@ -41,4 +41,6 @@ El tier define cuánto podés administrar:
 Para cambiarlo, con el perfil de entrenador entrá a Mi perfil. En Configuración de Membresía ves tu Tier Actual y tocá MEJORAR TIER (o cambiar tier). Elegí el tier con Mejorar o Seleccionar. Si es pago, se abre el checkout de Mercado Pago; al pagar ves "Tu pago fue recibido". Los tiers pagos se pagan todos los meses: en Configuración de Membresía ves la Próxima Cuota con su vencimiento y el botón Pagar cuota.
 
 Si dejaste un pago a medias, ves "Tenés un pago pendiente": podés pagarlo o tocar Cancelar cambio de tier para elegir otro. Bajar a un tier menor pide confirmación, porque reduce tus funcionalidades.
+
+El tier Base es gratis. Un tier pago recién se activa cuando pagás su primera cuota; hasta entonces seguís con el que tenías. No podés cambiar de tier mientras tengas el primer pago pendiente o cuotas vencidas sin pagar: primero pagalas o cancelá el cambio pendiente. Los tiers son solo para el perfil de entrenador; el perfil de corredor no tiene tiers.
 </section>
