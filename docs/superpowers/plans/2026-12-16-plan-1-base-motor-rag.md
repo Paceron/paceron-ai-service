@@ -389,11 +389,11 @@ Los detalles se cierran con Juan antes de la Task 17.
 ### Task 13: Contrato RAG y decisión SQL publicados
 
 **Files:**
-- Create: `docs/decisiones/0001-sql-ejecuta-go.md`. Resume la sección "SQL: ejecuta Go" del diseño: el estado `esperando_ejecucion`, `PUT /v1/sql/sesiones/{id}/ejecucion` con `{filas (10 como máximo), total, error?}`, y Go fuerza solo lectura y solo corredores del entrenador.
-- Modify: Claude Docs, doc de contratos (https://claude.ai/artifact/CK3P3amWnps2s13JBy7cen). Agregar una pestaña "API RAG v1" con los endpoints, cuerpos, códigos de error y un ejemplo de `curl`, exactamente como en la Task 11. Lo hace el ejecutor con las herramientas de Claude Docs, no un subagente.
+- Create: `docs/adr/0001-go-ejecuta-el-sql.md`. El SQL lo ejecuta Go: estado `awaiting_execution`, `PUT /v1/sql/sessions/{id}/execution` con `{rows (10 como máximo), total, error?}`, y Go fuerza solo lectura y solo corredores del entrenador.
+- Modify: Claude Docs, doc de contratos (https://claude.ai/artifact/CK3P3amWnps2s13JBy7cen): pestaña "API RAG v1" con endpoints, cuerpos, códigos de error y un ejemplo de `curl`, como en la Task 11; aviso en la pestaña vieja con link a la nueva.
 
-- [ ] **Step 1:** Escribir el ADR y commitearlo: `git commit -m "docs: decisión 0001, SQL lo ejecuta Go"`.
-- [ ] **Step 2:** Publicar la pestaña de contratos. Avisarle a Juan que el del front ya puede integrar contra OpenRouter.
+- [x] **Step 1:** ADR escrito y commiteado.
+- [x] **Step 2:** Pestaña de contratos publicada.
 
 ### Task 14: Recursos y endpoint de admin (`motor.recursos`)
 
