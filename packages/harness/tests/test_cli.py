@@ -63,3 +63,16 @@ def test_corpus_coverage_lists_missing(tmp_path, capsys):
     out = capsys.readouterr().out
     assert "app/otra.jsx" in out
     assert "fee.jsx" not in out and "_layout" not in out
+
+
+def test_corpus_coverage_ignores_non_screens(tmp_path, capsys):
+    # +html, +not-found y los testbeds de desarrollo no son pantallas que vea un usuario.
+    front = tmp_path / "front"
+    for route in ["app/+html.jsx", "app/+not-found.jsx", "app/(tabs)/profile/payments-testbed.jsx", "app/otra.jsx"]:
+        (front / route).parent.mkdir(parents=True, exist_ok=True)
+        (front / route).write_text("", encoding="utf-8")
+    assert main(["corpus", "coverage", "--dir", str(FIXTURE), "--front", str(front)]) == 1
+    out = capsys.readouterr().out
+    assert "app/otra.jsx" in out
+    assert "+html" not in out and "+not-found" not in out and "testbed" not in out
+    assert "1 de 1 pantallas" in out

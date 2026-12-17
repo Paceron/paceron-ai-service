@@ -86,7 +86,8 @@ def _corpus(args) -> int:
     routes = sorted(
         p.relative_to(front).as_posix()
         for p in (front / "app").rglob("*.jsx")
-        if p.stem != "_layout"
+        # _layout, +html/+not-found y los testbeds no son pantallas que vea un usuario.
+        if p.stem != "_layout" and not p.stem.startswith("+") and not p.stem.endswith("-testbed")
     )
     missing = coverage(corpus, routes)
     for r in missing:
