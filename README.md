@@ -17,6 +17,20 @@ uv run pytest
 
 Cómo levantar el servicio en Ubuntu (RunPod) o Windows: ver `runbook/`.
 
+### Corpus del RAG
+
+La documentación de uso de la app está en `corpus/rag/` (un `<paceron>`, áreas `<area>` y secciones `<section>` con rol `runner`, `trainer` o `both`).
+
+```bash
+uv run paceron-ai corpus validate                     # estructura y límites de tokens
+uv run paceron-ai corpus coverage --front ../paceron-frontend   # pantallas sin sección
+uv run pytest -m slow packages/harness/tests/test_retrieval_corpus.py   # hit@3 con BGE-M3
+```
+
+### Pantalla de debug
+
+Con `PACERON_DEBUG_UI=1` en el `.env`, `uv run paceron-ai serve` sirve `http://127.0.0.1:8100/debug`: un chat con usuario y roles a elección, la traza completa de cada turno (contexto, thinking, herramientas y documentos recuperados) y un buscador que muestra los puntajes del índice híbrido. Los tokens se cargan en la página y quedan solo en esa pestaña. Es para desarrollo: nunca activarla en producción.
+
 Todo dato que aparece en este repo es inventado. Las claves van en variables de entorno o en un `.env` que nunca se commitea.
 
 ## Licencia

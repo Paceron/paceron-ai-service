@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Paceron AI · debug</title>
+<style>
+  :root {
+    --bg: #0f1418; --panel: #161d23; --panel2: #1c252d; --line: #2a353f;
+    --text: #e6edf3; --muted: #8b98a5; --accent: #8cc63e; --accent2: #5aa9e6;
+    --warn: #e0a83a; --bad: #e5534b; --think: #b392f0; --tool: #5aa9e6;
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); height: 100vh; display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); flex-wrap: wrap; }
+  header h1 { font-size: 15px; margin: 0 8px 0 0; letter-spacing: .3px; }
+  header h1 span { color: var(--accent); }
+  .pill { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: var(--panel2); color: var(--muted); border: 1px solid var(--line); }
+  .pill.ok { color: var(--accent); border-color: #3c5a1d; }
+  .pill.bad { color: var(--bad); border-color: #6b2622; }
+  main { flex: 1; display: grid; grid-template-columns: 280px minmax(320px, 1fr) minmax(360px, 1.2fr); min-height: 0; }
+  section { border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+  section:last-child { border-right: 0; }
+  .pad { padding: 14px 16px; }
+  .scroll { overflow-y: auto; flex: 1; min-height: 0; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .8px; color: var(--muted); margin: 18px 0 8px; }
+  h2:first-child { margin-top: 0; }
+  label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 4px; }
+  input[type=text], input[type=password], input[type=number], textarea {
+    width: 100%; background: var(--panel2); color: var(--text); border: 1px solid var(--line);
+    border-radius: 6px; padding: 7px 9px; font: inherit;
+  }
+  textarea { resize: vertical; min-height: 64px; }
+  input:focus, textarea:focus { outline: 1px solid var(--accent2); }
+  .checks { display: flex; gap: 14px; margin-top: 4px; }
+  .checks label { display: flex; gap: 6px; align-items: center; color: var(--text); margin: 0; font-size: 14px; }
+  button {
+    background: var(--accent); color: #10160a; border: 0; border-radius: 6px; padding: 8px 12px;
+    font: inherit; font-weight: 600; cursor: pointer;
+  }
+  button.ghost { background: transparent; color: var(--text); border: 1px solid var(--line); font-weight: 500; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .row > * { flex: 1; }
+  .row > button { flex: 0 0 auto; }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .sessions { display: flex; flex-direction: column; gap: 6px; }
+  .sess { text-align: left; background: var(--panel2); color: var(--text); border: 1px solid var(--line); font-weight: 400; padding: 7px 9px; }
+  .sess.active { border-color: var(--accent); }
+  .sess small { display: block; color: var(--muted); font-size: 11px; }
+  /* Chat */
+  .chat { padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+  .bubble { max-width: 88%; padding: 9px 12px; border-radius: 10px; white-space: pre-wrap; word-wrap: break-word; }
+  .bubble.user { align-self: flex-end; background: #24405a; }
+  .bubble.assistant { align-self: flex-start; background: var(--panel2); border: 1px solid var(--line); }
+  .bubble.error { align-self: stretch; background: #3a1d1b; border: 1px solid #6b2622; color: #ffb4ae; max-width: 100%; }
+  .meta { font-size: 11px; color: var(--muted); margin-top: 4px; }
+  .status { font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 4px; margin-left: 6px; }
+  .status.answered { background: #233a12; color: var(--accent); }
+  .status.refused { background: #3d3013; color: var(--warn); }
+  .status.closed { background: #3a1d1b; color: var(--bad); }
+  .composer { border-top: 1px solid var(--line); padding: 12px 16px; background: var(--panel); }
+  .empty { color: var(--muted); text-align: center; margin-top: 40px; }
+  /* Tabs */
+  .tabs { display: flex; border-bottom: 1px solid var(--line); background: var(--panel); }
+  .tabs button { background: transparent; color: var(--muted); border-radius: 0; border-bottom: 2px solid transparent; font-weight: 500; }
+  .tabs button.on { color: var(--text); border-bottom-color: var(--accent); }
+  .tabs .spacer { flex: 1; }
+  /* Trace */
+  .turn { margin: 0 0 18px; }
+  .turn > .turn-h { font-size: 12px; color: var(--muted); margin-bottom: 6px; display: flex; gap: 8px; }
+  .msg { border: 1px solid var(--line); border-radius: 8px; margin-bottom: 8px; background: var(--panel); overflow: hidden; }
+  .msg-h { display: flex; gap: 8px; align-items: center; padding: 5px 10px; background: var(--panel2); font-size: 12px; color: var(--muted); }
+  .msg-h b { color: var(--text); font-weight: 600; }
+  .blk { padding: 8px 10px; border-top: 1px solid var(--line); white-space: pre-wrap; word-wrap: break-word; font-size: 13px; }
+  .blk:first-of-type { border-top: 0; }
+  .tag { display: inline-block; font: 11px ui-monospace, Consolas, monospace; padding: 0 5px; border-radius: 3px; margin-bottom: 4px; background: #253039; color: var(--muted); }
+  .blk.thinking { color: var(--think); font-style: italic; }
+  .blk.tool_call pre, .blk.raw pre { margin: 0; font: 12px/1.4 ui-monospace, Consolas, monospace; white-space: pre-wrap; }
+  .blk.tool_call .name { color: var(--tool); font-weight: 700; font-family: ui-monospace, Consolas, monospace; }
+  .blk.context { color: var(--muted); font-size: 12px; }
+  .blk.format_error { color: var(--bad); }
+  details.doc { border: 1px solid var(--line); border-radius: 6px; margin: 6px 0; background: var(--panel2); }
+  details.doc summary { cursor: pointer; padding: 5px 8px; font-size: 12px; }
+  details.doc summary code { color: var(--accent2); }
+  details.doc div { padding: 6px 10px 8px; white-space: pre-wrap; font-size: 12px; color: #c9d4de; }
+  /* Search */
+  .hit { border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin-bottom: 10px; background: var(--panel); }
+  .hit-h { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+  .hit-h code { color: var(--accent2); }
+  .bars { display: grid; grid-template-columns: 70px 1fr 56px; gap: 4px 8px; align-items: center; font-size: 12px; color: var(--muted); margin: 8px 0; }
+  .bar { height: 6px; background: var(--panel2); border-radius: 3px; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--accent); }
+  .bar.sem i { background: var(--accent2); }
+  .bar.lex i { background: var(--warn); }
+  .num { text-align: right; font-variant-numeric: tabular-nums; }
+  @media (max-width: 1100px) { main { grid-template-columns: 1fr; } section { border-right: 0; border-bottom: 1px solid var(--line); min-height: 50vh; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Paceron AI <span>· debug RAG</span></h1>
+  <span id="health" class="pill">sin conectar</span>
+  <span id="engine" class="pill" hidden></span>
+  <span id="corpus" class="pill" hidden></span>
+</header>
+<main>
+  <!-- Configuración y sesiones -->
+  <section>
+    <div class="pad scroll">
+      <h2>Acceso</h2>
+      <label for="svcToken">Token de servicio (AI_SERVICE_TOKEN)</label>
+      <input id="svcToken" type="password" autocomplete="off">
+      <label for="admToken">Token de admin (AI_ADMIN_TOKEN)</label>
+      <input id="admToken" type="password" autocomplete="off">
+      <div class="hint">Se guardan solo en esta pestaña (sessionStorage).</div>
+
+      <h2>Usuario de prueba</h2>
+      <label for="userName">Nombre</label>
+      <input id="userName" type="text" value="Juan Prueba" maxlength="100">
+      <label>Roles</label>
+      <div class="checks">
+        <label><input id="roleRunner" type="checkbox" checked> runner</label>
+        <label><input id="roleTrainer" type="checkbox"> trainer</label>
+      </div>
+      <div style="margin-top:12px"><button id="newSession">Nueva sesión</button></div>
+
+      <h2>Sesiones de esta pestaña</h2>
+      <div id="sessions" class="sessions"><div class="hint">Todavía no creaste ninguna.</div></div>
+    </div>
+  </section>
+
+  <!-- Chat -->
+  <section>
+    <div id="chat" class="chat scroll"><div class="empty">Creá una sesión para empezar a chatear.</div></div>
+    <div class="composer">
+      <textarea id="text" placeholder="Escribí una pregunta… (Enter envía, Shift+Enter salto de línea)" maxlength="1000" disabled></textarea>
+      <div class="row" style="margin-top:8px">
+        <span id="sessInfo" class="hint"></span>
+        <button id="send" disabled>Enviar</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Traza y buscador -->
+  <section>
+    <div class="tabs">
+      <button id="tabTrace" class="on">Traza</button>
+      <button id="tabSearch">Buscador</button>
+      <span class="spacer"></span>
+      <button id="copyTrace" class="ghost" style="margin:4px 8px" title="Copiar la traza como JSON">Copiar JSON</button>
+    </div>
+    <div id="paneTrace" class="pad scroll"><div class="empty">Acá aparece todo lo que vio y respondió el modelo: contexto, thinking, herramientas y resultados de búsqueda.</div></div>
+    <div id="paneSearch" class="pad scroll" hidden>
+      <label for="q">Consulta</label>
+      <div class="row"><input id="q" type="text" maxlength="300" placeholder="ej. cómo pago la cuota"><button id="doSearch">Buscar</button></div>
+      <div class="row" style="margin-top:8px">
+        <div class="checks">
+          <label><input id="sRunner" type="checkbox" checked> runner</label>
+          <label><input id="sTrainer" type="checkbox"> trainer</label>
+        </div>
+        <label style="margin:0;flex:0 0 auto">k <input id="k" type="number" min="1" max="20" value="3" style="width:64px"></label>
+      </div>
+      <div class="hint">Mismo índice híbrido que usa search_docs: BGE-M3 + BM25 (50/50) sobre candidatos normalizados.</div>
+      <div id="results" style="margin-top:14px"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const STORE_KEY = "paceron-debug";
+const state = { sessions: [], current: null, trace: null, busy: false };
+
+// --- Persistencia en la pestaña (nunca en la URL) ---------------------------------------------
+function save() {
+  sessionStorage.setItem(STORE_KEY, JSON.stringify({
+    svc: $("svcToken").value, adm: $("admToken").value, name: $("userName").value,
+    runner: $("roleRunner").checked, trainer: $("roleTrainer").checked,
+    sessions: state.sessions, current: state.current,
+  }));
+}
+function load() {
+  try {
+    const s = JSON.parse(sessionStorage.getItem(STORE_KEY) || "{}");
+    $("svcToken").value = s.svc || ""; $("admToken").value = s.adm || "";
+    if (s.name) $("userName").value = s.name;
+    if (s.runner !== undefined) $("roleRunner").checked = s.runner;
+    if (s.trainer !== undefined) $("roleTrainer").checked = s.trainer;
+    state.sessions = s.sessions || []; state.current = s.current || null;
+  } catch { /* estado roto: arrancamos de cero */ }
+}
+
+// --- Helpers de DOM (todo con textContent: nada de lo que viene del modelo se interpreta como HTML) ---
+function el(tag, props = {}, ...children) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === "class") n.className = v;
+    else if (k === "text") n.textContent = v;
+    else n.setAttribute(k, v);
+  }
+  for (const c of children) if (c != null) n.append(c);
+  return n;
+}
+function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); }
+
+async function api(method, path, body, admin = false) {
+  const token = (admin ? $("admToken") : $("svcToken")).value.trim();
+  const headers = { "Authorization": "Bearer " + token };
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  const r = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  let data = null;
+  try { data = await r.json(); } catch { /* sin cuerpo JSON */ }
+  if (!r.ok) {
+    const e = (data && data.error) || { code: "http_" + r.status, message: r.statusText };
+    const err = new Error(e.message); err.code = e.code; err.status = r.status; err.field = e.field;
+    throw err;
+  }
+  return data;
+}
+
+// --- Health ------------------------------------------------------------------------------------
+async function health() {
+  try {
+    const r = await fetch("/health");
+    const d = await r.json();
+    $("health").textContent = d.status === "ok" ? "motor ok" : "motor degradado";
+    $("health").className = "pill " + (d.status === "ok" ? "ok" : "bad");
+    $("engine").hidden = false; $("engine").textContent = "motor: " + d.engine + (d.adapters && d.adapters.length ? " · " + d.adapters.join(",") : "");
+    $("corpus").hidden = false; $("corpus").textContent = "corpus " + d.corpus_hash + " · " + d.embedder;
+  } catch {
+    $("health").textContent = "sin conexión"; $("health").className = "pill bad";
+  }
+}
+
+// --- Sesiones ----------------------------------------------------------------------------------
+function roles(r, t) { const out = []; if (r) out.push("runner"); if (t) out.push("trainer"); return out; }
+
+function renderSessions() {
+  const box = $("sessions"); clear(box);
+  if (!state.sessions.length) { box.append(el("div", { class: "hint", text: "Todavía no creaste ninguna." })); return; }
+  for (const s of [...state.sessions].reverse()) {
+    const b = el("button", { class: "sess" + (s.id === state.current ? " active" : "") },
+      document.createTextNode(s.name + " · " + s.roles.join("+")),
+      el("small", { text: s.id.slice(0, 8) + " · " + s.created + (s.status === "closed" ? " · cerrada" : "") }));
+    b.addEventListener("click", () => select(s.id));
+    box.append(b);
+  }
+}
+
+async function newSession() {
+  const rs = roles($("roleRunner").checked, $("roleTrainer").checked);
+  if (!rs.length) { alert("Elegí al menos un rol."); return; }
+  const name = $("userName").value.trim() || "Prueba";
+  try {
+    const d = await api("POST", "/v1/rag/sessions", { user: { name, roles: rs } });
+    state.sessions.push({ id: d.id, name, roles: rs, status: "open", created: new Date().toLocaleTimeString("es-AR") });
+    save(); await select(d.id);
+  } catch (e) { chatError(e); }
+}
+
+async function select(id) {
+  state.current = id; save(); renderSessions();
+  await refresh();
+}
+
+function currentMeta() { return state.sessions.find((s) => s.id === state.current); }
+
+// --- Chat --------------------------------------------------------------------------------------
+function renderChat(visible, status) {
+  const box = $("chat"); clear(box);
+  if (!visible.length) box.append(el("div", { class: "empty", text: "Sesión vacía. Mandá la primera pregunta." }));
+  for (const m of visible) {
+    const b = el("div", { class: "bubble " + (m.role === "user" ? "user" : "assistant"), text: m.text });
+    box.append(b);
+  }
+  const meta = currentMeta();
+  if (meta) {
+    meta.status = status; save(); renderSessions();
+    $("sessInfo").textContent = meta.name + " · " + meta.roles.join("+") + " · " + (status === "closed" ? "sesión cerrada" : "abierta");
+  }
+  const closed = status === "closed";
+  $("text").disabled = closed || state.busy; $("send").disabled = closed || state.busy;
+  box.scrollTop = box.scrollHeight;
+}
+
+function chatError(e) {
+  const box = $("chat");
+  box.append(el("div", { class: "bubble error", text: "[" + (e.code || "error") + "] " + e.message + (e.field ? " (campo " + e.field + ")" : "") }));
+  box.scrollTop = box.scrollHeight;
+}
+
+async function send() {
+  const text = $("text").value.trim();
+  if (!text || !state.current || state.busy) return;
+  state.busy = true; $("send").disabled = true; $("text").disabled = true;
+  const box = $("chat");
+  const empty = box.querySelector(".empty"); if (empty) empty.remove();
+  box.append(el("div", { class: "bubble user", text }));
+  const wait = el("div", { class: "bubble assistant", text: "…" }); box.append(wait);
+  box.scrollTop = box.scrollHeight;
+  const t0 = performance.now();
+  try {
+    const d = await api("POST", "/v1/rag/sessions/" + state.current + "/messages", { text });
+    $("text").value = "";
+    const ms = Math.round(performance.now() - t0);
+    wait.textContent = d.text;
+    wait.append(el("div", { class: "meta" }, document.createTextNode((ms / 1000).toFixed(1) + " s"), el("span", { class: "status " + d.status, text: d.status })));
+    state.busy = false;
+    if (d.status === "closed") { const m = currentMeta(); if (m) { m.status = "closed"; save(); renderSessions(); } }
+    $("text").disabled = d.status === "closed"; $("send").disabled = d.status === "closed";
+    await loadTrace();
+  } catch (e) {
+    wait.remove(); chatError(e);
+    state.busy = false; $("text").disabled = false; $("send").disabled = false;
+  }
+  $("text").focus();
+}
+
+async function refresh() {
+  if (!state.current) return;
+  try {
+    const d = await api("GET", "/v1/rag/sessions/" + state.current);
+    renderChat(d.messages, d.status);
+  } catch (e) { clear($("chat")); chatError(e); }
+  await loadTrace();
+}
+
+// --- Traza -------------------------------------------------------------------------------------
+const TAGS = /<(thinking|tool_call|context|query|tool_response|format_error)>([\s\S]*?)<\/\1>/g;
+
+function parseBlocks(content) {
+  const out = []; let last = 0; let m;
+  TAGS.lastIndex = 0;
+  while ((m = TAGS.exec(content))) {
+    const before = content.slice(last, m.index).trim();
+    if (before) out.push({ kind: "raw", body: before });
+    out.push({ kind: m[1], body: m[2].trim() });
+    last = TAGS.lastIndex;
+  }
+  const rest = content.slice(last).trim();
+  if (rest) out.push({ kind: "raw", body: rest });
+  return out;
+}
+
+const DOCS = /<(area|doc) id="([^"]*)" title="([^"]*)">\n?([\s\S]*?)\n?<\/\1>/g;
+
+function renderToolResponse(body) {
+  const wrap = el("div");
+  let any = false; let m;
+  DOCS.lastIndex = 0;
+  while ((m = DOCS.exec(body))) {
+    any = true;
+    const d = el("details", { class: "doc" });
+    const s = el("summary");
+    s.append(el("span", { class: "tag", text: m[1] }), document.createTextNode(" "), el("code", { text: m[2] }), document.createTextNode(" · " + m[3]));
+    d.append(s, el("div", { text: m[4] }));
+    wrap.append(d);
+  }
+  if (!any) wrap.append(el("div", { text: body }));
+  return wrap;
+}
+
+function renderBlock(b) {
+  const div = el("div", { class: "blk " + b.kind });
+  div.append(el("span", { class: "tag", text: b.kind }), el("br"));
+  if (b.kind === "tool_call") {
+    try {
+      const call = JSON.parse(b.body);
+      div.append(el("span", { class: "name", text: call.name }), el("pre", { text: JSON.stringify(call.arguments, null, 2) }));
+    } catch { div.append(el("pre", { text: b.body })); }
+  } else if (b.kind === "tool_response") {
+    div.append(renderToolResponse(b.body));
+  } else if (b.kind === "raw") {
+    div.append(el("pre", { text: b.body }));
+  } else {
+    div.append(document.createTextNode(b.body));
+  }
+  return div;
+}
+
+function renderTrace(t) {
+  const pane = $("paneTrace"); clear(pane);
+  if (!t || !t.messages.length) { pane.append(el("div", { class: "empty", text: "La sesión todavía no tiene mensajes." })); return; }
+  pane.append(el("div", { class: "hint", text: "Sesión " + t.id + " · " + t.user.name + " (" + t.user.roles.join(", ") + ") · " + t.status }));
+  let turn = null; let n = 0;
+  for (const m of t.messages) {
+    const startsTurn = m.role === "user" && m.visible_text != null;
+    if (startsTurn || !turn) {
+      n += 1;
+      turn = el("div", { class: "turn" });
+      turn.append(el("div", { class: "turn-h", text: "Turno " + n + " · " + m.created_at }));
+      pane.append(turn);
+    }
+    const box = el("div", { class: "msg" });
+    const h = el("div", { class: "msg-h" });
+    h.append(el("b", { text: m.role }), document.createTextNode("#" + m.position));
+    if (m.visible_text != null) h.append(el("span", { class: "tag", text: "visible" }));
+    box.append(h);
+    // El resultado de una herramienta se guarda con rol "tool" y sin envoltorio: se muestra como tool_response.
+    const blocks = m.role === "tool" ? [{ kind: "tool_response", body: m.content }] : parseBlocks(m.content);
+    for (const b of blocks) box.append(renderBlock(b));
+    turn.append(box);
+  }
+}
+
+async function loadTrace() {
+  if (!state.current) return;
+  if (!$("admToken").value.trim()) {
+    const pane = $("paneTrace"); clear(pane);
+    pane.append(el("div", { class: "empty", text: "Cargá el token de admin para ver la traza." }));
+    return;
+  }
+  try {
+    state.trace = await api("GET", "/v1/admin/sessions/" + state.current + "/trace", undefined, true);
+    renderTrace(state.trace);
+  } catch (e) {
+    const pane = $("paneTrace"); clear(pane);
+    pane.append(el("div", { class: "bubble error", text: "[" + e.code + "] " + e.message }));
+  }
+}
+
+// --- Buscador ----------------------------------------------------------------------------------
+function bar(label, value, max, cls) {
+  const pct = max > 0 ? Math.max(0, Math.min(100, (value / max) * 100)) : 0;
+  const b = el("div", { class: "bar " + cls }); const i = el("i"); i.style.width = pct.toFixed(1) + "%"; b.append(i);
+  return [el("span", { text: label }), b, el("span", { class: "num", text: value.toFixed(3) })];
+}
+
+async function search() {
+  const q = $("q").value.trim(); if (!q) return;
+  const rs = roles($("sRunner").checked, $("sTrainer").checked);
+  const out = $("results"); clear(out);
+  try {
+    const d = await api("POST", "/v1/admin/rag/search", { query: q, roles: rs, k: Number($("k").value) || 3 }, true);
+    if (!d.results.length) { out.append(el("div", { class: "empty", text: "Sin resultados (el modelo recibiría: No results for that search.)" })); return; }
+    const maxLex = Math.max(...d.results.map((r) => r.lexical), 1e-9);
+    d.results.forEach((r, i) => {
+      const card = el("div", { class: "hit" });
+      const head = el("div", { class: "hit-h" });
+      head.append(el("div", {}, el("b", { text: (i + 1) + ". " + r.title }), document.createTextNode(" "), el("code", { text: r.id })),
+        el("span", { class: "pill", text: r.area + " · " + r.role }));
+      const bars = el("div", { class: "bars" });
+      bars.append(...bar("final", r.score, 1, ""), ...bar("semántico", r.semantic, 1, "sem"), ...bar("BM25", r.lexical, maxLex, "lex"));
+      const det = el("details", { class: "doc" }); det.append(el("summary", { text: "Ver texto" }), el("div", { text: r.text }));
+      card.append(head, bars, det);
+      out.append(card);
+    });
+  } catch (e) { out.append(el("div", { class: "bubble error", text: "[" + e.code + "] " + e.message + (e.field ? " (campo " + e.field + ")" : "") })); }
+}
+
+// --- Eventos -----------------------------------------------------------------------------------
+function tab(which) {
+  const trace = which === "trace";
+  $("tabTrace").classList.toggle("on", trace); $("tabSearch").classList.toggle("on", !trace);
+  $("paneTrace").hidden = !trace; $("paneSearch").hidden = trace; $("copyTrace").hidden = !trace;
+}
+
+$("newSession").addEventListener("click", newSession);
+$("send").addEventListener("click", send);
+$("text").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } });
+$("tabTrace").addEventListener("click", () => tab("trace"));
+$("tabSearch").addEventListener("click", () => tab("search"));
+$("doSearch").addEventListener("click", search);
+$("q").addEventListener("keydown", (e) => { if (e.key === "Enter") search(); });
+$("copyTrace").addEventListener("click", async () => {
+  if (!state.trace) return;
+  await navigator.clipboard.writeText(JSON.stringify(state.trace, null, 2));
+  $("copyTrace").textContent = "¡Copiado!"; setTimeout(() => { $("copyTrace").textContent = "Copiar JSON"; }, 1200);
+});
+for (const id of ["svcToken", "admToken", "userName", "roleRunner", "roleTrainer"]) $(id).addEventListener("change", () => { save(); if (id === "admToken") loadTrace(); });
+
+load(); renderSessions(); health();
+if (state.current) refresh();
+</script>
+</body>
+</html>

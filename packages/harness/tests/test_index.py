@@ -81,3 +81,17 @@ def test_bge_m3_real(corpus):
 
     idx = Index.build(corpus, BGEM3Embedder(), cache_dir=None)
     assert idx.search("¿cómo abono la mensualidad?", ["runner"])[0].id == "pagos-cuota"
+
+
+def test_search_scored_matches_search(index):
+    for q, roles in [("pagar cuota", ["runner"]), ("aceptar corredores", ["trainer"]), ("equipos", ["runner", "trainer"])]:
+        hits = index.search_scored(q, roles, k=3)
+        assert [h.section.id for h in hits] == [s.id for s in index.search(q, roles, k=3)]
+        scores = [h.score for h in hits]
+        assert scores == sorted(scores, reverse=True)
+        assert all(0.0 <= h.score <= 1.0 for h in hits)
+        assert all(isinstance(h.semantic, float) and isinstance(h.lexical, float) for h in hits)
+
+
+def test_search_scored_empty_query(index):
+    assert index.search_scored("de la", ["runner"]) == []

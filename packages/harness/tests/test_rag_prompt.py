@@ -28,7 +28,7 @@ def test_system_has_no_placeholders_or_distillation():
 
 
 def test_prompt_version():
-    assert RAG_PROMPT_VERSION == "rag@4"
+    assert RAG_PROMPT_VERSION == "rag@5"
 
 
 def test_system_forbids_inventing_and_markdown():
@@ -45,3 +45,13 @@ def test_no_suggestions_when_not_found_and_always_spanish():
     s = system()
     assert "do not suggest where else to look" in s
     assert "even if the user writes in another language" in s
+
+
+def test_terms_are_in_scope_and_search_before_refusing():
+    s = system()
+    assert "Terms and Conditions" in s
+    assert "If you are not sure whether a request is about Paceron, call `search_docs` first" in s
+
+
+def test_tool_names_are_not_tags():
+    assert "never write the tool name as a tag" in system()

@@ -36,33 +36,42 @@ class ModelResponse:
     call: ToolCall
 
 
+_TOOL_AS_TAG = re.compile(r"<(search_docs|respond|refuse)>")
+
+
 def parse_response(text: str) -> ModelResponse:
+    # Los motivos vuelven al modelo dentro de <format_error>, por eso van en inglés.
     if text.count("<tool_call>") != 1 or text.count("</tool_call>") != 1:
-        raise FormatError("Tiene que haber exactamente un <tool_call>")
+        if m := _TOOL_AS_TAG.search(text):
+            raise FormatError(
+                f'Do not use <{m.group(1)}> as a tag. Write <tool_call> with the JSON '
+                f'{{"name": "{m.group(1)}", "arguments": {{...}}}} inside'
+            )
+        raise FormatError("There must be exactly one <tool_call>")
     if text.count("<thinking>") != 1 or text.count("</thinking>") != 1:
-        raise FormatError("Tiene que haber exactamente un <thinking> antes del <tool_call>")
+        raise FormatError("There must be exactly one <thinking> before the <tool_call>")
 
     m = _PATTERN.match(text)
     if m is None:
-        raise FormatError("Solo se permite un <thinking> seguido de un <tool_call>, sin texto afuera")
+        raise FormatError("Only one <thinking> followed by one <tool_call> is allowed, with no text outside them")
 
     thinking = m.group(1).strip()
     if not thinking:
-        raise FormatError("El <thinking> está vacío")
+        raise FormatError("The <thinking> is empty")
 
     try:
         payload = json.loads(m.group(2))
     except json.JSONDecodeError as e:
-        raise FormatError(f"El JSON del <tool_call> es inválido: {e.msg}") from None
+        raise FormatError(f"The <tool_call> JSON is invalid: {e.msg}") from None
 
     if not isinstance(payload, dict):
-        raise FormatError("El <tool_call> tiene que ser un objeto JSON")
+        raise FormatError("The <tool_call> must be a JSON object")
     name = payload.get("name")
     if not isinstance(name, str) or not name.strip():
-        raise FormatError('Falta "name" en el <tool_call>')
+        raise FormatError('The <tool_call> is missing "name"')
     arguments = payload.get("arguments", {})
     if not isinstance(arguments, dict):
-        raise FormatError('"arguments" tiene que ser un objeto JSON')
+        raise FormatError('"arguments" must be a JSON object')
 
     return ModelResponse(thinking=thinking, call=ToolCall(name=name, arguments=arguments))
 

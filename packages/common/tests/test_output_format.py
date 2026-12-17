@@ -83,3 +83,13 @@ def test_format_errors(text):
     with pytest.raises(FormatError) as exc:
         parse_response(text)
     assert exc.value.reason
+    # El motivo vuelve al modelo dentro de <format_error>: todo lo que ve el modelo va en inglés.
+    assert exc.value.reason.isascii(), exc.value.reason
+
+
+@pytest.mark.parametrize("tool", ["refuse", "respond", "search_docs"])
+def test_tool_name_used_as_tag(tool):
+    text = f'<thinking>No.</thinking>\n<{tool}>\n{{"message": "x", "close_chat": false}}\n</{tool}>'
+    with pytest.raises(FormatError) as exc:
+        parse_response(text)
+    assert f"<{tool}>" in exc.value.reason and "<tool_call>" in exc.value.reason

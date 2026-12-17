@@ -44,6 +44,19 @@ def _int(env: Mapping[str, str], name: str, default: int) -> int:
         raise SettingsError(f"{name} tiene que ser un entero (vino {raw!r})") from None
 
 
+_TRUE = {"1", "true", "yes", "on"}
+_FALSE = {"", "0", "false", "no", "off"}
+
+
+def _bool(env: Mapping[str, str], name: str) -> bool:
+    raw = (env.get(name) or "").strip().lower()
+    if raw in _TRUE:
+        return True
+    if raw in _FALSE:
+        return False
+    raise SettingsError(f"{name} tiene que ser 1/0, true/false, yes/no u on/off (vino {raw!r})")
+
+
 def _list(raw: str | None) -> tuple[str, ...]:
     if not raw:
         return ()
@@ -70,6 +83,7 @@ class Settings:
     max_text: int = 1000
     max_model_len: int = 16384
     max_output_tokens: int = 1024
+    debug_ui: bool = False
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> Settings:
@@ -109,4 +123,5 @@ class Settings:
             max_text=_int(env, "PACERON_MAX_TEXT", d["max_text"].default),
             max_model_len=_int(env, "PACERON_MAX_MODEL_LEN", d["max_model_len"].default),
             max_output_tokens=_int(env, "PACERON_MAX_OUTPUT_TOKENS", d["max_output_tokens"].default),
+            debug_ui=_bool(env, "PACERON_DEBUG_UI"),
         )

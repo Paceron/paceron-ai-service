@@ -36,3 +36,19 @@ def test_store_close(tmp_path):
 def test_store_persists_across_instances(tmp_path):
     sid = SessionStore(tmp_path / "s.db").create_session("rag", User("Ana", ("runner",)))
     assert SessionStore(tmp_path / "s.db").session(sid) is not None
+
+
+def test_trace_includes_hidden_messages(tmp_path):
+    store = SessionStore(tmp_path / "s.db")
+    sid = store.create_session("rag", User("Ana", ("runner",)))
+    store.append(
+        sid,
+        [{"role": "user", "content": "<query>hola</query>"}, {"role": "assistant", "content": "<thinking>x</thinking>"}],
+        ["hola", None],
+    )
+    rows = store.trace(sid)
+    assert [r["position"] for r in rows] == [0, 1]
+    assert rows[0] == {**rows[0], "role": "user", "content": "<query>hola</query>", "visible_text": "hola"}
+    assert rows[1]["visible_text"] is None and rows[1]["content"].startswith("<thinking>")
+    assert "created_at" in rows[1]
+    assert store.trace("no-existe") == []

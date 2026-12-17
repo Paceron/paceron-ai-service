@@ -6,13 +6,14 @@ import hmac
 import logging
 from collections.abc import Callable
 from datetime import UTC, datetime
+from importlib.resources import files
 from typing import Annotated, Literal
 
 import anyio
 import anyio.to_thread
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 from paceron_common.messages import Message
@@ -25,9 +26,21 @@ from paceron_harness.store import SessionStore
 log = logging.getLogger(__name__)
 
 AgentFn = Callable[[User, list[Message], str, datetime], RagResult]
+# (query, roles, k) -> resultados con puntajes; lo usa el buscador del admin.
+SearchFn = Callable[[str, list[str], int], list[dict]]
 
 MAX_BODY_BYTES = 64 * 1024
 RETRY_AFTER_S = "5"
+# La pantalla de debug es un HTML estático: no trae datos ni tokens, los pide con fetch al mismo origen.
+DEBUG_HEADERS = {
+    "Content-Security-Policy": (
+        "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; "
+        "img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+    ),
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+}
 
 
 class ApiError(Exception):
@@ -71,6 +84,13 @@ class NewMessage(BaseModel):
     text: str
 
 
+class SearchIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    query: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
+    roles: list[Literal["runner", "trainer"]] = Field(min_length=1, max_length=2)
+    k: int = Field(default=3, ge=1, le=20)
+
+
 # --- App ---------------------------------------------------------------------------------------
 
 
@@ -82,6 +102,7 @@ def create_app(
     clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     engine_healthy: Callable[[], bool] = lambda: True,
     info: dict | None = None,
+    searcher: SearchFn | None = None,
 ) -> FastAPI:
     app = FastAPI(title="Paceron AI", docs_url=None, redoc_url=None, openapi_url=None)
     info = dict(info or {})
@@ -146,6 +167,37 @@ def create_app(
     async def health():
         ok = await anyio.to_thread.run_sync(engine_healthy)
         return JSONResponse({"status": "ok" if ok else "degraded", **info}, status_code=200 if ok else 503)
+
+    # --- Admin: trazas y buscador (token de admin) ---
+
+    @app.get("/v1/admin/sessions/{sid}/trace")
+    async def admin_trace(sid: str):
+        row = store.session(sid)
+        if row is None:
+            raise ApiError(404, "session_not_found", "La sesión no existe.")
+        return {
+            "id": row.id,
+            "harness": row.harness,
+            "status": row.status,
+            "user": {"name": row.user.name, "roles": list(row.user.roles)},
+            "messages": store.trace(sid),
+        }
+
+    @app.post("/v1/admin/rag/search")
+    async def admin_search(body: SearchIn):
+        if searcher is None:
+            raise ApiError(404, "search_unavailable", "Este servicio no tiene índice de búsqueda cargado.")
+        results = await anyio.to_thread.run_sync(lambda: searcher(body.query, list(body.roles), body.k))
+        return {"results": results}
+
+    # --- Pantalla de debug (solo con PACERON_DEBUG_UI=1) ---
+
+    @app.get("/debug")
+    async def debug_page():
+        if not settings.debug_ui:
+            raise ApiError(404, "not_found", "No encontrado.")
+        html = files("paceron_harness").joinpath("debug.html").read_text(encoding="utf-8")
+        return HTMLResponse(html, headers=DEBUG_HEADERS)
 
     @app.post("/v1/{harness}/sessions", status_code=201)
     async def create_session(harness: str, body: NewSession):

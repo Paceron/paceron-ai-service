@@ -64,3 +64,14 @@ def test_load_env_file_missing_is_ok(tmp_path):
     from paceron_common.settings import load_env_file
 
     load_env_file(tmp_path / "no-existe.env")
+
+
+def test_debug_ui_flag():
+    base = {"AI_SERVICE_TOKEN": "t"}
+    assert Settings.from_env(base).debug_ui is False
+    for raw in ("1", "true", "TRUE", "yes", "on"):
+        assert Settings.from_env({**base, "PACERON_DEBUG_UI": raw}).debug_ui is True
+    for raw in ("0", "false", "no", "off", ""):
+        assert Settings.from_env({**base, "PACERON_DEBUG_UI": raw}).debug_ui is False
+    with pytest.raises(SettingsError, match="PACERON_DEBUG_UI"):
+        Settings.from_env({**base, "PACERON_DEBUG_UI": "quizás"})

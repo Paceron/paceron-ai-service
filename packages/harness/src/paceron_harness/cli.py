@@ -154,10 +154,26 @@ def _serve(args) -> int:
         prompt_budget=settings.max_model_len - settings.max_output_tokens,
         max_output_tokens=settings.max_output_tokens,
     )
+    def searcher(query: str, roles: list[str], k: int) -> list[dict]:
+        return [
+            {
+                "id": h.section.id,
+                "title": h.section.title,
+                "area": h.section.area,
+                "role": h.section.role,
+                "score": h.score,
+                "semantic": h.semantic,
+                "lexical": h.lexical,
+                "text": h.section.text,
+            }
+            for h in index.search_scored(query, roles, k)
+        ]
+
     app = create_app(
         settings,
         {"rag": rag.reply},
         SessionStore(settings.db),
+        searcher=searcher,
         engine_healthy=client.healthy,
         info={
             "engine": settings.engine,
@@ -167,5 +183,7 @@ def _serve(args) -> int:
         },
     )
     log.info("API en http://%s:%d (motor %s)", args.host, args.port, settings.engine)
+    if settings.debug_ui:
+        log.warning("Pantalla de debug activa en http://%s:%d/debug (no usar en producción).", args.host, args.port)
     uvicorn.run(app, host=args.host, port=args.port, log_level="info")
     return 0

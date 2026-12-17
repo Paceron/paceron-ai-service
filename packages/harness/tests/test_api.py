@@ -50,11 +50,12 @@ class Blocking:
         return echo_agent(user, history, text, now)
 
 
-def client_for(tmp_path, agent=echo_agent, **env):
+def client_for(tmp_path, agent=echo_agent, searcher=None, **env):
     app = create_app(
         settings(**env),
         {"rag": agent},
         SessionStore(tmp_path / "s.db"),
+        searcher=searcher,
         clock=lambda: datetime(2026, 12, 16, 13, 0, tzinfo=UTC),
         info={"engine": "openrouter", "adapters": [], "corpus_hash": "abc", "embedder": "fake"},
     )
@@ -248,3 +249,88 @@ async def test_health(tmp_path):
         r = await c.get("/health", headers={"Authorization": ""})
     assert r.status_code == 200
     assert r.json() == {"status": "ok", "engine": "openrouter", "adapters": [], "corpus_hash": "abc", "embedder": "fake"}
+
+
+# --- Admin y pantalla de debug ---------------------------------------------------------------
+
+ADMIN = "admin-token"
+ADMIN_AUTH = {"Authorization": f"Bearer {ADMIN}"}
+
+
+def fake_searcher(query, roles, k):
+    return [
+        {"id": "pagos-cuota", "title": "Pagar la cuota", "area": "pagos", "role": "runner",
+         "score": 1.0, "semantic": 0.8, "lexical": 3.2, "text": f"{query}|{','.join(roles)}|{k}"}
+    ]
+
+
+async def test_admin_trace_requires_admin_token(tmp_path):
+    async with client_for(tmp_path, AI_ADMIN_TOKEN=ADMIN) as c:
+        sid = await new_session(c)
+        r = await c.get(f"/v1/admin/sessions/{sid}/trace")  # token de servicio
+        assert r.status_code == 401
+
+
+async def test_admin_trace_returns_full_messages(tmp_path):
+    async with client_for(tmp_path, AI_ADMIN_TOKEN=ADMIN) as c:
+        sid = await new_session(c)
+        await c.post(f"/v1/rag/sessions/{sid}/messages", json={"text": "hola"})
+        r = await c.get(f"/v1/admin/sessions/{sid}/trace", headers=ADMIN_AUTH)
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body["id"] == sid and body["harness"] == "rag" and body["status"] == "open"
+        assert body["user"] == {"name": "Juan Pérez", "roles": ["runner"]}
+        assert [m["content"] for m in body["messages"]] == ["<query>hola</query>", "a1", "t1", "a2"]
+        assert [m["visible_text"] for m in body["messages"]] == ["hola", None, None, "eco: hola"]
+
+
+async def test_admin_trace_unknown_session(tmp_path):
+    async with client_for(tmp_path, AI_ADMIN_TOKEN=ADMIN) as c:
+        r = await c.get("/v1/admin/sessions/nope/trace", headers=ADMIN_AUTH)
+        assert r.status_code == 404
+        assert r.json()["error"]["code"] == "session_not_found"
+
+
+async def test_admin_search(tmp_path):
+    async with client_for(tmp_path, searcher=fake_searcher, AI_ADMIN_TOKEN=ADMIN) as c:
+        r = await c.post("/v1/admin/rag/search", json={"query": "cuota", "roles": ["runner"], "k": 5}, headers=ADMIN_AUTH)
+        assert r.status_code == 200, r.text
+        [hit] = r.json()["results"]
+        assert hit["id"] == "pagos-cuota" and hit["text"] == "cuota|runner|5"
+
+
+async def test_admin_search_validation(tmp_path):
+    async with client_for(tmp_path, searcher=fake_searcher, AI_ADMIN_TOKEN=ADMIN) as c:
+        for body, field in [
+            ({"query": "", "roles": ["runner"]}, "query"),
+            ({"query": "x", "roles": []}, "roles"),
+            ({"query": "x", "roles": ["admin"]}, "roles.0"),
+            ({"query": "x", "roles": ["runner"], "k": 0}, "k"),
+            ({"query": "x", "roles": ["runner"], "k": 21}, "k"),
+        ]:
+            r = await c.post("/v1/admin/rag/search", json=body, headers=ADMIN_AUTH)
+            assert r.status_code == 400, body
+            assert r.json()["error"]["field"] == field, (body, r.json())
+
+
+async def test_admin_search_without_index(tmp_path):
+    async with client_for(tmp_path, AI_ADMIN_TOKEN=ADMIN) as c:
+        r = await c.post("/v1/admin/rag/search", json={"query": "x", "roles": ["runner"]}, headers=ADMIN_AUTH)
+        assert r.status_code == 404
+        assert r.json()["error"]["code"] == "search_unavailable"
+
+
+async def test_debug_page_off_by_default(tmp_path):
+    async with client_for(tmp_path) as c:
+        r = await c.get("/debug")
+        assert r.status_code == 404
+
+
+async def test_debug_page_when_enabled(tmp_path):
+    async with client_for(tmp_path, PACERON_DEBUG_UI="1") as c:
+        r = await c.get("/debug", headers={"Authorization": ""})
+        assert r.status_code == 200
+        assert r.headers["content-type"].startswith("text/html")
+        assert "default-src 'self'" in r.headers["content-security-policy"]
+        assert r.headers["cache-control"] == "no-store"
+        assert "Paceron" in r.text and TOKEN not in r.text

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -14,6 +15,16 @@ from paceron_harness.rag.embedder import Embedder
 CANDIDATES = 20
 SEMANTIC_WEIGHT = 0.5
 NO_RESULTS = "No results for that search."
+
+
+@dataclass(frozen=True)
+class Hit:
+    """Un resultado con sus puntajes: `score` es el combinado (0–1); `semantic` el coseno y `lexical` el BM25 crudos."""
+
+    section: Section
+    score: float
+    semantic: float
+    lexical: float
 
 
 def _minmax(x: np.ndarray) -> np.ndarray:
@@ -48,6 +59,9 @@ class Index:
         return cls(corpus, embedder, vectors)
 
     def search(self, query: str, roles: Iterable[str], k: int = 3) -> list[Section]:
+        return [h.section for h in self.search_scored(query, roles, k)]
+
+    def search_scored(self, query: str, roles: Iterable[str], k: int = 3) -> list[Hit]:
         terms = tokenize_es(query)
         if not terms:
             return []
@@ -71,7 +85,10 @@ class Index:
             zip(final.tolist(), candidates.tolist()),
             key=lambda fc: (-fc[0], sections[allowed[fc[1]]].id),
         )
-        return [sections[allowed[c]] for _, c in ranked[:k]]
+        return [
+            Hit(sections[allowed[c]], float(f), float(semantic[c]), float(lexical[c]))
+            for f, c in ranked[:k]
+        ]
 
 
 def _dense_text(corpus: Corpus, s: Section) -> str:

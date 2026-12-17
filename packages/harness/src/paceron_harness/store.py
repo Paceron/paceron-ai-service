@@ -114,6 +114,19 @@ class SessionStore:
             ).fetchall()
         return [{"role": r, "text": t, "created_at": c} for r, t, c in rows]
 
+    def trace(self, sid: str) -> list[dict]:
+        """Todos los mensajes tal cual los ve el modelo (con thinking y herramientas), para depurar."""
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT position, role, content, visible_text, created_at FROM messages "
+                "WHERE session_id = ? ORDER BY position",
+                (sid,),
+            ).fetchall()
+        return [
+            {"position": p, "role": r, "content": c, "visible_text": v, "created_at": t}
+            for p, r, c, v, t in rows
+        ]
+
     def close(self, sid: str) -> None:
         with self._lock:
             self._db.execute("UPDATE sessions SET status = 'closed', updated_at = ? WHERE id = ?", (_now(), sid))
