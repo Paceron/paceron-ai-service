@@ -28,7 +28,7 @@ def test_system_has_no_placeholders_or_distillation():
 
 
 def test_prompt_version():
-    assert RAG_PROMPT_VERSION == "rag@5"
+    assert RAG_PROMPT_VERSION == "rag@6"
 
 
 def test_system_forbids_inventing_and_markdown():
@@ -55,3 +55,8 @@ def test_terms_are_in_scope_and_search_before_refusing():
 
 def test_tool_names_are_not_tags():
     assert "never write the tool name as a tag" in system()
+
+
+def test_refuse_is_never_used_to_answer():
+    s = system()
+    assert "Never use `refuse` to give an answer" in s

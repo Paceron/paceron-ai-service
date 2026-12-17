@@ -66,6 +66,9 @@ CASES = [
     ("cómo borro mi cuenta", R, "cuenta-baja"),
     ("cómo exporto mis datos a Strava", R, "entrenar-otras-apps"),
     ("se puede conectar con mi reloj garmin", R, "entrenar-otras-apps"),
+    ("y la vitrina con estampas?", R, "gamificacion-vitrina"),
+    ("cómo gano un trofeo", R, "gamificacion-vitrina"),
+    ("como veo los logros", R, "gamificacion-logros"),
 ]
 
 

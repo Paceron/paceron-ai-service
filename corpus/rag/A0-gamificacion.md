@@ -1,5 +1,5 @@
 <area id="gamificacion" title="Rachas, logros, competencias y leaderboard">
-La parte de juego de Paceron, pensada para motivar al corredor. Las rachas cuentan días seguidos cumpliendo los entrenamientos asignados. Los logros se desbloquean solos al llegar a ciertas metas: sesiones terminadas, kilómetros acumulados, rachas, sesiones con GPS o asistencias. Las competencias son desafíos dentro de un equipo entre varios corredores, por métrica (por ejemplo, quién suma más distancia en un período) o por trayectoria (correr una ruta marcada en el mapa). El leaderboard de cada equipo ordena a los corredores según una métrica y un período. Rachas, logros, tus competencias y la vitrina de trofeos están en la pantalla Logros, que abrís desde el menú; las competencias y el leaderboard de cada equipo están en las pestañas del equipo. Un punto rojo avisa cuando hay novedades.
+La parte de juego de Paceron, pensada para motivar al corredor. Las rachas cuentan días seguidos cumpliendo los entrenamientos asignados. Los logros se desbloquean solos al llegar a ciertas metas: sesiones terminadas, kilómetros acumulados, rachas, sesiones con GPS o asistencias. Las competencias son desafíos dentro de un equipo entre varios corredores, por métrica (por ejemplo, quién suma más distancia en un período) o por trayectoria (correr una ruta marcada en el mapa). El leaderboard de cada equipo ordena a los corredores según una métrica y un período. Los logros (medallas por metas) son distintos de la vitrina, que guarda los trofeos de las competencias que ganaste. Rachas, logros, tus competencias y la vitrina están en la pantalla Logros, que abrís desde el menú; las competencias y el leaderboard de cada equipo están en las pestañas del equipo. Un punto rojo avisa cuando hay novedades.
 </area>
 
 <section id="gamificacion-rachas" area="gamificacion" title="Rachas" role="runner" source="app/(tabs)/achievements.jsx">
@@ -12,8 +12,10 @@ Entrenamientos consecutivos se corta si un día quedó sin terminar alguno de lo
 Abajo ves los días de la semana con su estado; tocá una de las dos rachas para verla, y moverte con Semana anterior, Semana siguiente o Volver a la semana actual. En el Inicio también aparece el estado de tu racha.
 </section>
 
-<section id="gamificacion-logros" area="gamificacion" title="Logros y vitrina" role="runner" source="app/(tabs)/achievements.jsx">
-En Logros, pestaña Logros, ves todos los logros con tu progreso. Se desbloquean solos cuando cumplís la meta:
+<section id="gamificacion-logros" area="gamificacion" title="Logros (medallas por metas)" role="runner" source="app/(tabs)/achievements.jsx">
+Los logros son medallas que se desbloquean solas cuando cumplís una meta de entrenamiento. No se ganan compitiendo contra nadie: no son trofeos ni estampas. Los ves en Logros (desde el menú), pestaña Logros. Cada uno aparece como Desbloqueado o Bloqueado; tocalo para ver su descripción y cuánto te falta.
+
+Las metas son:
 - Primer paso: terminaste tu primera sesión.
 - Racha de 3, 7, 14, 30 y 60: días seguidos con entrenamiento completo.
 - Primeros 10K, 50K acumulados y 100K acumulados: distancia sumada en tu historial.
@@ -23,7 +25,14 @@ En Logros, pestaña Logros, ves todos los logros con tu progreso. Se desbloquean
 - Madrugador: 5 sesiones empezadas antes de las 8:00.
 - Primer día en equipo y 10 días en equipo: días distintos con asistencia confirmada.
 
-La pestaña Vitrina muestra los trofeos que ganaste en competencias. En el Inicio, la tarjeta Logro más cercano te muestra el que tenés más cerca de desbloquear.
+Cuando desbloqueás uno te llega el aviso "¡Logro desbloqueado!". En el Inicio, la tarjeta Logro más cercano te muestra el que tenés más cerca. Cada logro se gana una sola vez.
+</section>
+<section id="gamificacion-vitrina" area="gamificacion" title="Vitrina: estampas y trofeos de competencias" role="runner" source="app/(tabs)/achievements.jsx">
+La Vitrina es una pestaña de la pantalla Logros (desde el menú, Logros, pestaña Vitrina). Es distinta de la pestaña Logros: ahí no están tus medallas por metas, sino lo que ganaste. Tiene dos partes:
+- Trofeos de competencias: un trofeo por cada competencia que ganaste. Ganás cuando la competencia se cierra y quedaste primero en su ranking: en una por métrica, el mejor valor de la métrica; en una por trayectoria, el mejor intento. Si hay empate en el primer puesto, todos los empatados reciben el trofeo.
+- Estampas: un espacio para estampas de logros que se repiten. Por ahora Paceron no entrega estampas, así que esta parte aparece con "Todavía no hay nada acá.".
+
+Las estampas de la Vitrina no tienen nada que ver con estampar un plan en el calendario, que es una función del entrenador.
 </section>
 
 <section id="gamificacion-competencias-corredor" area="gamificacion" title="Participar en competencias" role="runner" source="app/route-attempt-pre-start.jsx, app/route-attempt-live.jsx, app/(tabs)/route-attempt-detail.jsx">
