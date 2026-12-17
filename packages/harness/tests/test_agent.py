@@ -143,11 +143,30 @@ def turn_messages(i: int) -> list[dict]:
     ]
 
 
-def test_history_strips_old_thinking():
-    out = history_for_model(turn_messages(0), budget=10_000, count=words)
-    assert len(out) == 4
+def test_history_keeps_thinking_when_it_fits():
+    # Si el historial no tiene <thinking>, el modelo lo imita y deja de escribirlo (visto con DeepSeek).
+    history = turn_messages(0)
+    assert history_for_model(history, budget=10_000, count=words) == history
+
+
+def test_history_strips_thinking_only_when_over_budget():
+    history = [m for i in range(3) for m in turn_messages(i)]
+    full = words(history)
+    stripped = words([{**m, "content": strip_thinking(m["content"])} for m in history])
+    out = history_for_model(history, budget=stripped, count=words)
+    assert stripped < full
+    assert len(out) == len(history)
     assert all("<thinking>" not in m["content"] for m in out)
     assert out[0] == {"role": "user", "content": "pregunta 0"}
+
+
+def test_retry_is_per_call():
+    responses = ["sin formato", call("search_docs", query="q"), "otra vez mal", call("respond", text="Listo.")]
+    a, client, search = agent(responses)
+    r = a.turn("sys", [], "hola")
+    assert r.error is None and r.final.name == "respond"
+    assert [m["role"] for m in r.messages] == ["assistant", "tool", "assistant"]
+    assert len(client.calls) == 4
 
 
 def test_long_history_drops_old_turns():

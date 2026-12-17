@@ -28,7 +28,7 @@ def test_system_has_no_placeholders_or_distillation():
 
 
 def test_prompt_version():
-    assert RAG_PROMPT_VERSION == "rag@3"
+    assert RAG_PROMPT_VERSION == "rag@4"
 
 
 def test_system_forbids_inventing_and_markdown():
@@ -39,3 +39,9 @@ def test_system_forbids_inventing_and_markdown():
 
 def test_thinking_in_english():
     assert "`<thinking>`: always in English" in system()
+
+
+def test_no_suggestions_when_not_found_and_always_spanish():
+    s = system()
+    assert "do not suggest where else to look" in s
+    assert "even if the user writes in another language" in s

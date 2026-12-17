@@ -57,10 +57,18 @@ def _split_turns(history: list[Message]) -> list[list[Message]]:
 def history_for_model(
     history: list[Message], budget: int, count: Callable[[list[Message]], int] = count_messages
 ) -> list[Message]:
-    """Historial listo para el modelo: sin <thinking> viejos y, si no entra, sin los turnos más viejos."""
+    """Historial listo para el modelo, recortado en tres pasos hasta que entre en `budget`.
+
+    1. Tal cual: si el modelo ve sus respuestas anteriores sin <thinking>, las imita y deja de
+       escribirlo (pasó con DeepSeek), así que solo se saca cuando hace falta.
+    2. Sin los <thinking> de los turnos anteriores.
+    3. Además, sin los turnos más viejos.
+    """
+    full = [dict(m) for m in history]
+    if count(full) <= budget:
+        return full
     cleaned = [
-        {**m, "content": strip_thinking(m["content"])} if m["role"] == "assistant" else dict(m)
-        for m in history
+        {**m, "content": strip_thinking(m["content"])} if m["role"] == "assistant" else m for m in full
     ]
     turns = _split_turns(cleaned)
     sizes = [count(t) for t in turns]
@@ -99,7 +107,6 @@ class Agent:
     def turn(self, system: str, history: list[Message], user_message: str) -> TurnResult:
         current: list[Message] = [{"role": "user", "content": user_message}]
         result = TurnResult()
-        retry_used = False
         intermediates = 0
         limit_warned = False
 
@@ -113,11 +120,11 @@ class Agent:
             try:
                 response, tool = self._parse(text)
             except FormatError as e:
-                if not self.retry_format or retry_used:
+                if not self.retry_format:
                     result.error = "format"
                     return result
-                retry_used = True
-                # El intento fallido y el aviso solo viven en esta llamada: no van al historial.
+                # Un reintento por llamada. El intento fallido y el aviso solo viven en esta
+                # llamada: no van al historial.
                 retry = [
                     {"role": "assistant", "content": text},
                     {
