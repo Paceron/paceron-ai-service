@@ -7,7 +7,7 @@ from importlib.resources import files
 from paceron_harness.rag.corpus import Corpus
 
 # Subir cada vez que cambia prompts/system.md: queda en cada traza.
-RAG_PROMPT_VERSION = "rag@2"
+RAG_PROMPT_VERSION = "rag@3"
 
 
 def rag_system(corpus: Corpus) -> str:

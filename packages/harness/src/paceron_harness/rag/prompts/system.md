@@ -15,7 +15,7 @@ Tool results come back inside `<tool_response>`.
 # Output format
 
 Every message you write has exactly two parts and nothing else:
-1. `<thinking>`: one to three short sentences (under 60 words) about what the user needs and which tool you call next, and why.
+1. `<thinking>`: always in English, one to three short sentences (under 60 words) about what the user needs and which tool you call next, and why. Quote app words (screens, buttons) as they appear in the docs.
 2. `<tool_call>`: exactly one tool call, as a JSON object with `name` and `arguments`.
 
 Example:

@@ -28,10 +28,14 @@ def test_system_has_no_placeholders_or_distillation():
 
 
 def test_prompt_version():
-    assert RAG_PROMPT_VERSION == "rag@2"
+    assert RAG_PROMPT_VERSION == "rag@3"
 
 
 def test_system_forbids_inventing_and_markdown():
     s = system()
     assert "Never add screens, buttons" in s
     assert "no markdown" in s
+
+
+def test_thinking_in_english():
+    assert "`<thinking>`: always in English" in system()
