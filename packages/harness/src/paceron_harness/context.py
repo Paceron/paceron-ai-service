@@ -7,13 +7,13 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 TIMEZONE = "America/Argentina/Cordoba"
-_TZ = ZoneInfo(TIMEZONE)
 
 
 @dataclass(frozen=True)
 class User:
     name: str
     roles: tuple[str, ...]
+    timezone: str = TIMEZONE
 
 
 def _escape(text: str) -> str:
@@ -22,12 +22,12 @@ def _escape(text: str) -> str:
 
 
 def user_message(user: User, now: datetime, text: str) -> str:
-    date = now.astimezone(_TZ).strftime("%Y-%m-%d %H:%M")
+    date = now.astimezone(ZoneInfo(user.timezone)).strftime("%Y-%m-%d %H:%M")
     return (
         "<context>\n"
         f"user: {_escape(user.name)}\n"
         f"roles: {', '.join(user.roles)}\n"
-        f"date: {date} ({TIMEZONE})\n"
+        f"date: {date} ({user.timezone})\n"
         "</context>\n"
         "<query>\n"
         f"{_escape(text)}\n"

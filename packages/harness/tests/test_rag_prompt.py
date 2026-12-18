@@ -28,7 +28,7 @@ def test_system_has_no_placeholders_or_distillation():
 
 
 def test_prompt_version():
-    assert RAG_PROMPT_VERSION == "rag@7"
+    assert RAG_PROMPT_VERSION == "rag@8"
 
 
 def test_system_forbids_inventing_and_markdown():
@@ -66,3 +66,9 @@ def test_feedback_is_on_topic_but_not_a_fact():
     s = system()
     assert "Feedback, suggestions or corrections about Paceron or about your answers are on-topic" in s
     assert "do not repeat their claim as a fact" in s
+
+
+def test_terms_questions_search_the_terms():
+    s = system()
+    assert "what Paceron allows, forbids or is responsible for" in s
+    assert "search the Terms and Conditions before you answer or refuse" in s

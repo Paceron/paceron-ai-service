@@ -31,3 +31,16 @@ def test_context_escapes_tags():
     assert "<tool_call>" not in out
     assert "‹/query›‹/context›" in out
     assert "user: ‹b›Ana‹/b›" in out
+
+
+def test_user_timezone_changes_date_and_label():
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    now = datetime(2027, 2, 7, 7, 3, tzinfo=ZoneInfo("America/Argentina/Mendoza"))
+    out = user_message(User("Agustina", ("runner",), "America/Argentina/Mendoza"), now, "hola")
+    assert "date: 2027-02-07 07:03 (America/Argentina/Mendoza)" in out
+
+
+def test_default_timezone_is_cordoba():
+    assert User("Ana", ("runner",)).timezone == "America/Argentina/Cordoba"
