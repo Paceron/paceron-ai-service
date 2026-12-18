@@ -21,7 +21,23 @@ La sesión se recorre ejercicio por ejercicio. Cada serie se habilita cuando com
 
 Si te quedás sin conexión, la app sigue guardando en el celular y sincroniza cuando vuelve la señal. Al terminar ves "¡Sesión completada!" y podés tocar Ver comparación con lo planificado.
 
-En una sesión presencial además ves el mapa con tu posición, avisos del entrenador (por ejemplo si pausó tu serie o finalizó la sesión) y Mensajes, para escribirle a todos o a un compañero.
+En una sesión presencial además ves:
+- El mapa con tu recorrido y tu posición en vivo. Ahí te ves solo a vos: no ves la ubicación del entrenador ni la de tus compañeros.
+- Avisos del entrenador, como "El entrenador finalizó la sesión", que la cierra para todos.
+- Mensajes, el chat de la sesión.
+
+Si te desconectás ves "Sin conexión — guardando localmente" y la app reintenta sola ("Reconectando…").
+</section>
+<section id="entrenar-mensajes-en-vivo" area="entrenar" title="Chat de la sesión presencial en vivo" role="both" source="app/training-session-live.jsx, app/trainer-session-live.jsx">
+Durante una sesión presencial en vivo hay un chat: tocá Mensajes. Solo existe mientras la sesión está en curso y solo lo ven los participantes de esa sesión.
+
+- Como corredor, cada mensaje va a una sola persona: elegí el destinatario entre Entrenador o un compañero conectado a la sesión.
+- Como entrenador, podés mandarlo a Todos o elegir uno o varios corredores.
+- Cada mensaje tiene un tipo: Info, Aviso o Alerta.
+- Para contestar tocá Responder. Hay respuestas rápidas: Recibido, Necesito ayuda y Dale, ahí voy. La respuesta le llega solo a quien te escribió.
+- Cada mensaje dice para quién es (Para todos, Para vos o el nombre del destinatario). Solo ves los mensajes que te mandaron a vos o a todos, y los que mandaste.
+
+Los mensajes no se pueden borrar ni editar. Podés ocultar una conversación para que ocupe menos lugar y volver a mostrarla. Fuera de las sesiones presenciales en vivo, Paceron no tiene chat.
 </section>
 
 <section id="entrenar-registro" area="entrenar" title="Revisar, corregir o cargar a mano una sesión" role="runner" source="app/(tabs)/training-session-review.jsx">
@@ -42,7 +58,7 @@ Los entrenamientos se registran con la app de Paceron en el celular, que mide ti
 <section id="entrenar-comparacion" area="entrenar" title="Comparar lo realizado con lo planificado" role="runner" source="app/(tabs)/training-comparison/index.jsx, app/(tabs)/training-comparison/session.jsx">
 Hay dos comparaciones:
 - De una sesión: al terminar un entrenamiento, o desde Registro de Sesión, tocá Ver comparación con lo planificado. Ves cada ejercicio con lo planificado al lado de lo realizado (tiempo, distancia y ritmo), y marca lo que quedó fuera del plan o no aplica.
-- De un período: en Entrenamientos, pestaña Historial, tocá Comparar entrenamientos. Elegí Desde, Hasta, Equipo y Tipo y tocá Comparar. Ves las sesiones planificadas, cuántas tuvieron actividad, el cumplimiento promedio y un gráfico de cumplimiento por sesión.
+- De un período: en Entrenamientos, pestaña Historial, tocá Comparar entrenamientos. Elegí Desde, Hasta, Equipo y Tipo y tocá Comparar. El rango puede ser de hasta 366 días y Hasta no puede ser posterior a hoy. Ves las sesiones planificadas, cuántas tuvieron actividad, el cumplimiento promedio y un gráfico de cumplimiento por sesión.
 
 Las dos se pueden exportar en CSV o en PDF con los botones de exportación.
 </section>
@@ -50,7 +66,11 @@ Las dos se pueden exportar en CSV o en PDF con los botones de exportación.
 <section id="entrenar-sesion-presencial-entrenador" area="entrenar" title="Dirigir una sesión presencial" role="trainer" source="app/(tabs)/trainer-session-pre-start.jsx, app/trainer-session-live.jsx, app/(tabs)/trainer-session-review.jsx">
 1. En Entrenamientos (o en el calendario del grupo) abrí el día de la sesión presencial y tocá el botón para ir a la sesión.
 2. En la pantalla previa ves la lista de participantes del grupo y podés buscar a alguien. Tocá Play para abrir la sesión: desde ese momento tus corredores pueden iniciarla. Si saliste y volvés, el botón dice Reanudar sesión. Te pide permiso de ubicación para mostrar tu posición en el mapa.
-3. Durante la sesión tenés Participantes (quién se unió, quién está corriendo y quién terminó), Registros (lo que van registrando), Mensajes (para todos o para un corredor) y Asistencia.
+3. Durante la sesión ves arriba un mapa con la posición en vivo de todos los corredores conectados, cada uno con su foto o iniciales y un color propio, y la tuya en color ámbar. Tocá a un corredor en el mapa para ver cómo va. Abajo tenés:
+- Participantes: el estado de cada corredor (Sin unirse, Conectando…, En curso, Pausado, Completado, Interrumpido o Sin conexión) y en qué ejercicio y serie está. Vos aparecés aparte, como Entrenador.
+- Registros: lo que van registrando.
+- Mensajes: el chat de la sesión, para todos o para algunos corredores.
+- Asistencia.
 4. Para terminar, deslizá en "Deslizá para finalizar la sesión" y confirmá. Se cierra para todos los corredores; si alguno no terminó, te pregunta si querés finalizar igual.
 5. Después ves la revisión con "Sesión finalizada" y los registros de cada participante.
 

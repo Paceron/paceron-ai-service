@@ -1,5 +1,5 @@
 <area id="asistencia" title="Asistencia a sesiones presenciales">
-La asistencia se toma en las sesiones presenciales, que son los días del calendario de un grupo marcados como presenciales, con horario y lugar. Hay dos formas de registrarla. El corredor escanea con la cámara del celular el código QR de la sesión que le muestra o le comparte el entrenador. El entrenador también puede cargarla o corregirla a mano desde la pantalla Asistencia, o desde la sesión en vivo. Solo se toma asistencia en sesiones presenciales y solo de corredores que estaban en ese grupo en la fecha de la sesión. La asistencia cuenta para algunos logros (como Primer día en equipo) y para el leaderboard de asistencias, y en el Inicio del entrenador una sesión se considera realizada cuando tiene al menos una asistencia.
+La asistencia se toma en las sesiones presenciales, que son los días del calendario de un grupo marcados como presenciales, con horario y lugar. Hay dos formas de registrarla. El corredor escanea con la cámara del celular el código QR de la sesión que le muestra o le comparte el entrenador. El entrenador también puede cargarla o corregirla a mano desde la pantalla Asistencia, o desde la sesión en vivo. Solo se toma asistencia en sesiones presenciales que no estén canceladas, y solo de corredores que estaban en ese grupo en la fecha de la sesión. En un entrenamiento que no es presencial no hay asistencia. La asistencia cuenta para algunos logros (como Primer día en equipo) y para el leaderboard de asistencias, y en el Inicio del entrenador una sesión se considera realizada cuando tiene al menos una asistencia.
 </area>
 
 <section id="asistencia-qr-corredor" area="asistencia" title="Registrar tu asistencia con el QR" role="runner" source="app/attendance/register.jsx">
@@ -8,7 +8,7 @@ La asistencia se toma en las sesiones presenciales, que son los días del calend
 3. Apuntá la cámara al QR de la sesión que te muestra o te mandó tu entrenador.
 4. Si sale bien ves "Asistencia registrada".
 
-Otros mensajes posibles: "Esta asistencia ya estaba registrada", "El QR no es válido" (pedile el QR de la sesión correcta), "No pertenecés a este equipo" o "La sesión ya no existe".
+Solo podés registrar asistencia en una sesión presencial de tu grupo; si no sos del grupo de esa sesión, no se registra. Otros mensajes posibles: "Esta asistencia ya estaba registrada", "El QR no es válido" (pedile el QR de la sesión correcta), "No pertenecés a este equipo" o "La sesión ya no existe".
 
 Escanear el QR solo funciona en la app del celular, no en la web. Si estás con el perfil de entrenador, cambiá al de corredor para escanear.
 </section>
@@ -25,5 +25,5 @@ Para que se registren solos, tocá Código QR. Se abre el QR de asistencia de la
 - Compartir el QR como archivo;
 - mandar un aviso por WhatsApp. El PDF no va adjunto, porque WhatsApp no permite mandar archivos por enlace.
 
-Para borrar una asistencia cargada, usá Eliminar asistencia. Si ves "No administrás ese equipo", pedile a otro entrenador del equipo que la cargue. También podés tomar asistencia durante la sesión en vivo, desde Asistencia.
+Para borrar una asistencia cargada, usá Eliminar asistencia. Solo el entrenador del equipo puede cargar, corregir o borrar asistencias; si ves "No administrás ese equipo", estás en un equipo que no es tuyo. También podés tomar asistencia durante la sesión en vivo, desde Asistencia.
 </section>

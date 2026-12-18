@@ -40,19 +40,21 @@ Las competencias de un equipo están en su pestaña Competencias, dividida en Ac
 
 En cada competencia podés tocar Ver ranking y Participantes. Hay dos tipos:
 - Por métrica: no tenés que hacer nada especial; cuentan tus entrenamientos registrados entre las fechas de la competencia.
-- Por trayectoria: si participás, tocá Correr esta trayectoria. La app te lleva al punto de inicio y te avisa "Estás en el punto de inicio" cuando llegás; necesitás la ubicación activada. Después corrés el recorrido; para cancelar, mantené presionado. Lo recorrido queda guardado, pero un intento cancelado no se puede reanudar. Puede haber un máximo de intentos por corredor. Al terminar ves el detalle de tu intento. Esto solo funciona en la app del celular.
+- Por trayectoria: si participás, tocá Correr esta trayectoria. La app te lleva al punto de inicio y te avisa "Estás en el punto de inicio" cuando llegás; necesitás la ubicación activada. Después corrés el recorrido; para cancelar, mantené presionado. Lo recorrido queda guardado, pero un intento cancelado no se puede reanudar. Solo podés correrla si sos participante y la competencia está activa, entre su fecha de inicio y de fin. Puede haber un máximo de intentos por corredor; si llegaste al límite, ves "llegaste al límite de intentos". Al terminar ves el detalle de tu intento. Esto solo funciona en la app del celular.
 
-También podés proponer una competencia con Nueva competencia: queda Pendiente de aprobación hasta que el entrenador la apruebe o la rechace, y mientras tanto podés cancelar tu propuesta.
+También podés proponer una competencia con Nueva competencia: queda Pendiente de aprobación hasta que el entrenador la apruebe o la rechace, y mientras siga pendiente podés cancelar tu propuesta. Una vez aprobada ya no se puede cancelar.
 </section>
 
 <section id="gamificacion-competencias-entrenador" area="gamificacion" title="Crear y administrar competencias" role="trainer" source="app/(tabs)/teams/[teamId]/index.jsx">
 En el equipo abrí la pestaña Competencias y tocá Nueva competencia. Completá:
 - Tipo de competencia: Por métrica (Distancia, Tiempo de entrenamiento, Mejor ritmo o Velocidad pico) o Por trayectoria (dibujá en el mapa una ruta de al menos 2 puntos y elegí el radio de aceptación, entre 5 y 500 metros).
 - Desde y Hasta.
-- Participantes: al menos 2. Podés acotarla a un grupo.
-- Máximo de intentos por corredor, opcional, para las de trayectoria.
+- Participantes: al menos 2, y tienen que ser corredores activos del equipo. Vos, como entrenador, no competís. Podés acotarla a un grupo.
+- Máximo de intentos por corredor, opcional, para las de trayectoria (mínimo 1).
 
-Las propuestas de tus corredores aparecen en Pendientes: tocá Aprobar o Rechazar. Para terminar una competencia activa tocá Cerrar competencia: se calculan los resultados y pasa al historial. Esta acción no se puede deshacer.
+La ruta de una competencia por trayectoria puede tener hasta 500 puntos y hasta 100 km. La fecha Hasta tiene que ser posterior a Desde.
+
+Las propuestas de tus corredores aparecen en Pendientes: tocá Aprobar o Rechazar. Solo se puede aprobar o rechazar una competencia que está pendiente de aprobación. Para terminar una competencia activa tocá Cerrar competencia: se calculan los resultados, el que quedó primero gana el trofeo y pasa a Finalizadas. Una por métrica recién se puede cerrar cuando llegó su fecha Hasta; una por trayectoria la podés cerrar cuando quieras. No se cierran solas y esta acción no se puede deshacer. Los participantes reciben un aviso cuando termina.
 </section>
 
 <section id="gamificacion-leaderboard" area="gamificacion" title="Leaderboard del equipo" role="both" source="app/(tabs)/teams/[teamId]/index.jsx">

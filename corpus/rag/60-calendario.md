@@ -1,5 +1,5 @@
 <area id="calendario" title="Calendario de entrenamientos">
-El calendario muestra qué toca entrenar cada día. Cada grupo de un equipo tiene su propio calendario, que arma el entrenador: en cada día asigna un entrenamiento (una sesión del catálogo), otra actividad (por ejemplo elongación o un encuentro) o lo deja libre, con horario y, si es presencial, con lugar. También puede estampar un plan completo a partir de una fecha, editar varios días en lote, desplazar días o cancelar una sesión. El corredor ve en Entrenamientos lo que le asignaron a sus grupos, de todos sus equipos juntos o filtrando por equipo, y desde cada día arranca el entrenamiento. Además hay una pestaña Historial con lo ya registrado. Los días que ya pasaron, o una sesión presencial que ya empezó, no se pueden modificar.
+El calendario muestra qué toca entrenar cada día. Cada grupo de un equipo tiene su propio calendario, que arma el entrenador: en cada día asigna un entrenamiento (una sesión del catálogo), otra actividad (por ejemplo elongación o un encuentro) o lo deja libre, con horario y, si es presencial, con lugar. También puede estampar un plan completo a partir de una fecha, editar varios días en lote, desplazar días o cancelar una sesión. El corredor ve en Entrenamientos lo que le asignaron a sus grupos, de todos sus equipos juntos o filtrando por equipo, y desde cada día arranca el entrenamiento. Además hay una pestaña Historial con lo ya registrado. Los días que ya pasaron no se pueden modificar; el día de hoy se puede editar hasta la medianoche (hora de Argentina), aunque la presencial ya haya empezado.
 </area>
 
 <section id="calendario-corredor" area="calendario" title="Ver tus entrenamientos" role="runner" source="app/(tabs)/calendar.jsx">
@@ -25,16 +25,16 @@ En el calendario del grupo tocá el día y elegí Asignar (o Editar si ya tiene 
 
 Después indicá ¿Es presencial?. Si es presencial, cargá el horario de inicio y fin y elegí la ubicación del encuentro. Si no, el horario es opcional: cargá los dos o ninguno. Guardá y vas a ver "Asignación guardada".
 
-Al asignar una sesión se guarda una copia congelada: si después la editás en el catálogo, el día asignado no cambia. Si la asignación se superpone con otra presencial del mismo grupo, no se guarda; si choca con otro grupo te avisa.
+Al asignar una sesión se guarda una copia congelada: si después la editás en el catálogo, el día asignado no cambia. Si una presencial se superpone en horario con otra presencial del mismo grupo o de otro de tus equipos, no se guarda ("colisión presencial con otro equipo"); si choca con otro grupo del mismo equipo, solo te avisa. En una presencial el horario de fin tiene que ser posterior al de inicio.
 
-En el mismo día podés Borrar esta asignación, Vaciar día o Cancelar esta sesión. Los días pasados, o una presencial que ya empezó, no se pueden cambiar.
+En el mismo día podés Borrar esta asignación, Vaciar día o Cancelar esta sesión. Cancelar solo se puede en un día con un entrenamiento asignado, no en otra actividad. Los días que ya pasaron quedan como historial ("Este día ya pasó") y no se pueden editar ni vaciar, pero si tenían un entrenamiento todavía podés cancelarlo. El día de hoy se puede editar hasta la medianoche, aunque la presencial ya haya empezado.
 </section>
 
 <section id="calendario-estampar-lote" area="calendario" title="Estampar un plan y editar varios días" role="trainer" source="app/(tabs)/teams/[teamId]/groups/[groupId]/calendar/index.jsx">
 En el calendario de un grupo tenés herramientas para trabajar con muchos días:
-- Estampar plan: tocá un día, Estampar plan, y elegí un plan del catálogo. El día 1 del plan cae en ese día y los siguientes, uno por día. Antes de guardar ves una vista previa: los días que ya tenían algo se marcan "Se pisa" o "Se conserva"; tocá para elegir. Si aparece "El calendario cambió", revisá la vista previa de nuevo.
+- Estampar plan: tocá un día, Estampar plan, y elegí un plan de tu catálogo (tiene que ser tuyo). El día 1 del plan cae en ese día y los siguientes, uno por día. Antes de guardar ves una vista previa: los días que ya tenían algo se marcan "Se pisa" o "Se conserva"; tocá para elegir. Si aparece "El calendario cambió", revisá la vista previa de nuevo.
 - Editar en lote: seleccioná varias fechas y agregá la misma asignación a todas; lo que ya tenían no se toca. Con Vaciar en lote borrás lo asignado en los días elegidos.
-- Desplazar desde acá: corre ese día y todos los siguientes la cantidad de días que elijas, con Más días o Menos días.
+- Desplazar desde acá: corre ese día y todos los siguientes la cantidad de días que elijas, con Más días o Menos días. No se puede si el corrimiento hace chocar dos fechas que ya tienen algo asignado ni si toca días que ya pasaron.
 - Cancelar sesión: deja el día marcado como cancelado para tus corredores.
 
 Desde el calendario del grupo también tenés accesos directos a las pestañas Planes, Sesiones y Ejercicios del Catálogo. Ninguna de estas acciones puede tocar días que ya pasaron.

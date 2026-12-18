@@ -16,7 +16,7 @@ Tocá un equipo para entrar a su detalle. Si tenés los dos perfiles y no ves un
 Para sumarte a un equipo:
 1. Entrá a Equipos y tocá Buscar equipos.
 2. Buscá por nombre o tocá Mostrar filtros avanzados para filtrar por Nivel (Amateur, Semi-profesional o Profesional), País, Provincia y Localidad.
-3. En el equipo que te interese tocá Ver detalle del equipo. Ahí ves el entrenador, la mensualidad, si acepta solicitudes y, si el equipo lo permite, sus grupos y corredores.
+3. En el equipo que te interese tocá Ver detalle del equipo. Ahí ves el entrenador, la mensualidad, Cobros (Habilitados, o Pendiente de configurar si el entrenador todavía no conectó Mercado Pago), si acepta solicitudes y, si el equipo lo permite, sus grupos y corredores.
 4. Tocá Solicitar unirme y confirmá.
 
 Si el equipo tiene cuota, te avisa "Este equipo tiene cuota": no se te cobra nada al pedir unirte. Cuando el entrenador acepte tu solicitud, vas a poder pagar la primera cuota desde el equipo.
@@ -42,11 +42,13 @@ Cada bloque se puede plegar y desplegar. Si está vacío, no tenés nada pendien
 
 <section id="equipos-crear" area="equipos" title="Crear un equipo" role="trainer" source="app/(tabs)/teams/create.jsx">
 Con el perfil de entrenador, entrá a Equipos y tocá Crear equipo. Son tres pasos:
-1. Datos del equipo: Nombre del equipo, Descripción (opcional), Nivel del equipo, Máx. de integrantes, Requerimientos de entrada al equipo (por ejemplo ritmo promedio o experiencia previa), Ubicación del equipo y Cuota mensual por corredor (opcional). Dejá la cuota vacía si el equipo es gratis; si cobrás, hay un mínimo y necesitás tu cuenta de Mercado Pago conectada.
+1. Datos del equipo: Nombre del equipo, Descripción (opcional), Nivel del equipo, Máx. de integrantes, Requerimientos de entrada al equipo (por ejemplo ritmo promedio o experiencia previa), Ubicación del equipo y Cuota mensual por corredor (opcional). Dejá la cuota vacía si el equipo es gratis; si cobrás, el mínimo es de $20.000 por mes y necesitás tu cuenta de Mercado Pago conectada.
 2. Grupos del equipo: opcional, podés crear grupos ahora o más adelante. El grupo por defecto se crea solo con el equipo.
 3. Invitar corredores: agregá los emails de los corredores a invitar. También es opcional.
 
-Al terminar ves "Equipo creado". Cuántos equipos podés tener y cuántos integrantes por equipo depende de tu tier; si necesitás más, mejorá el tier desde Mi perfil.
+En Máx. de integrantes la app te muestra "Tu plan permite hasta N": el tope es 10 con el tier Base, 25 con Medio y 50 con Premium. Si necesitás más, mejorá el tier desde Mi perfil.
+
+Al terminar ves "Equipo creado".
 </section>
 
 <section id="equipos-editar" area="equipos" title="Editar un equipo" role="trainer" source="app/(tabs)/teams/[teamId]/edit.jsx">

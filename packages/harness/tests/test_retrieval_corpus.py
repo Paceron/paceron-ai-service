@@ -69,6 +69,15 @@ CASES = [
     ("y la vitrina con estampas?", R, "gamificacion-vitrina"),
     ("cómo gano un trofeo", R, "gamificacion-vitrina"),
     ("como veo los logros", R, "gamificacion-logros"),
+    ("puedo mandarle un mensaje a un compañero durante la sesión presencial", R, "entrenar-mensajes-en-vivo"),
+    ("hay chat en la app?", R, "entrenar-mensajes-en-vivo"),
+    ("veo en el mapa dónde están mis corredores?", T, "entrenar-sesion-presencial-entrenador"),
+    ("puedo ver en el mapa dónde está mi entrenador", R, "entrenar-en-curso|entrenar-mensajes-en-vivo"),
+    ("cuántos integrantes puede tener mi equipo", T, "equipos-crear|pagos-tiers"),
+    ("cuál es la cuota mínima que puedo cobrar", T, "pagos-cobros-entrenador|equipos-crear"),
+    ("no me deja cerrar la competencia", T, "gamificacion-competencias-entrenador"),
+    ("se puede editar el entrenamiento de hoy si ya empezó la presencial", T, "calendario-asignar-dia"),
+    ("puedo marcar asistencia si entreno en mi casa", R, "asistencia-qr-corredor"),
 ]
 
 
