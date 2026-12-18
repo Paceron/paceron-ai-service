@@ -94,7 +94,8 @@ def main() -> None:
             alguna = any(target in b["docs"] for b in busquedas)
             res = {"section": target, "section_role": f["section_role"], "user": f["user"], "roles": f["roles"],
                    "pregunta": f["pregunta"], "status": r.status, "error": r.error, "busquedas": busquedas,
-                   "hit_primera": primera, "hit_alguna": alguna, "respuesta": r.text}
+                   "hit_primera": primera, "hit_alguna": alguna, "respuesta": r.text,
+                   "messages": r.messages}
             resultados.append(res)
             fh.write(json.dumps(res, ensure_ascii=False) + "\n")
             fh.flush()

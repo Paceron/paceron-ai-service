@@ -58,8 +58,10 @@ Desde el día en Entrenamientos tocá Registro de Sesión. Ahí ves cada ejercic
 
 Usá Guardar ejercicio o Guardar todo para guardar. Una serie salteada no tiene valores para editar. Si salís con cambios sin guardar, la app te avisa.
 </section>
-<section id="entrenar-otras-apps" area="entrenar" title="Paceron con otras apps y relojes (Strava, Garmin)" role="both" source="app/(tabs)/training-session/index.jsx">
-Paceron no se conecta con otras apps ni dispositivos: no tiene integración con Strava, Garmin Connect, Apple Salud, Google Fit, relojes deportivos ni sensores de frecuencia cardíaca. No podés importar entrenamientos desde esas apps ni exportarlos hacia ellas.
+<section id="entrenar-otras-apps" area="entrenar" title="Paceron con otras apps y con smartwatch (Strava, reloj)" role="both" source="app/(tabs)/training-session/index.jsx">
+Paceron no se conecta con otras apps: no tiene integración con Strava, Apple Salud ni Google Fit. No podés importar entrenamientos desde esas apps ni exportarlos hacia ellas.
+
+Paceron se puede usar con un smartwatch. La ayuda todavía no tiene más detalles sobre cómo hacerlo.
 
 Los entrenamientos se registran con la app de Paceron en el celular, que mide tiempo y distancia con el GPS. Si entrenaste sin la app, podés cargar la sesión a mano: en Entrenamientos abrí el día y tocá Registro de Sesión. Lo único que se exporta es un plan de entrenamiento, en PDF, desde el catálogo del entrenador.
 </section>
