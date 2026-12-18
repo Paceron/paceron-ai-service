@@ -39,6 +39,15 @@ Durante una sesión presencial en vivo hay un chat: tocá Mensajes. Solo existe 
 
 Los mensajes no se pueden borrar ni editar. Podés ocultar una conversación para que ocupe menos lugar y volver a mostrarla. Fuera de las sesiones presenciales en vivo, Paceron no tiene chat.
 </section>
+<section id="entrenar-seguridad" area="entrenar" title="Si te perdés o tenés una emergencia mientras entrenás" role="both" source="app/training-session-live.jsx">
+Paceron no tiene botón de emergencia ni avisa a nadie automáticamente si te pasa algo.
+
+- En una sesión presencial en vivo, tocá Mensajes y escribile a tu entrenador. Podés elegir el tipo Alerta o usar la respuesta rápida Necesito ayuda. El entrenador ve en su mapa la posición en vivo de cada corredor conectado, así que te puede ubicar.
+- En un entrenamiento que no es presencial, nadie ve tu ubicación en vivo. La app solo guarda tu recorrido con el GPS.
+- Ante una emergencia real llamá al 911.
+
+Paceron no presta servicios médicos ni de seguridad y no reemplaza la atención médica, como dicen los Términos y Condiciones.
+</section>
 
 <section id="entrenar-registro" area="entrenar" title="Revisar, corregir o cargar a mano una sesión" role="runner" source="app/(tabs)/training-session-review.jsx">
 Desde el día en Entrenamientos tocá Registro de Sesión. Ahí ves cada ejercicio con sus series.

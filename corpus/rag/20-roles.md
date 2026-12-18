@@ -11,7 +11,7 @@ Si querés crear tu propio equipo, armar planes o dirigir entrenamientos, tenés
 
 La conexión con Mercado Pago es obligatoria: es la cuenta donde vas a recibir las cuotas de tus corredores. El pago de cada corredor se divide automáticamente entre vos y Paceron, sin que tengas que hacer nada. Para conectar Mercado Pago desde el celular necesitás la app de Paceron instalada.
 
-Al activarlo arrancás con el tier Base (1 equipo de hasta 10 integrantes); después podés mejorar el tier desde Mi perfil.
+Ser entrenador es gratis: al activarlo arrancás con el tier Base, sin pagar nada, con equipos de hasta 10 integrantes. Lo único que Paceron cobra es una comisión del 5% de cada cuota que te pagan tus corredores. Si querés equipos más grandes, podés pasarte a los tiers Medio o Premium desde Mi perfil; se pagan por mes y el precio lo ves en la pantalla de tiers.
 </section>
 
 <section id="roles-cambiar" area="roles" title="Cambiar entre perfil de corredor y de entrenador" role="both" source="app/(tabs)/profile/index.jsx">

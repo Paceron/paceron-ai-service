@@ -57,3 +57,10 @@ Si intentás hacerlo desde la web, vas a ver un aviso de que esa función es de 
 
 En el celular el menú está en el ícono de menú arriba; en la web, las secciones están en la barra superior y las opciones de tu cuenta en tu avatar.
 </section>
+<section id="cuenta-acerca-de-paceron" area="cuenta" title="Sobre Paceron: quién la hizo, dónde descargarla y contacto" role="both" source="app/(tabs)/settings.jsx">
+Paceron fue desarrollada por el equipo Paceron como Proyecto Final de la carrera de Ingeniería en Sistemas de Información de la Universidad Tecnológica Nacional, Facultad Regional Córdoba (UTN FRC).
+
+Por ahora la app está en período de evaluación, así que todavía no se puede descargar libremente. Más adelante va a estar en la Play Store con el nombre Paceron.
+
+Para reportar errores (bugs), mandar sugerencias o hacer consultas sobre la app, escribí a paceron.app@gmail.com.
+</section>

@@ -28,7 +28,7 @@ def test_system_has_no_placeholders_or_distillation():
 
 
 def test_prompt_version():
-    assert RAG_PROMPT_VERSION == "rag@6"
+    assert RAG_PROMPT_VERSION == "rag@7"
 
 
 def test_system_forbids_inventing_and_markdown():
@@ -60,3 +60,9 @@ def test_tool_names_are_not_tags():
 def test_refuse_is_never_used_to_answer():
     s = system()
     assert "Never use `refuse` to give an answer" in s
+
+
+def test_feedback_is_on_topic_but_not_a_fact():
+    s = system()
+    assert "Feedback, suggestions or corrections about Paceron or about your answers are on-topic" in s
+    assert "do not repeat their claim as a fact" in s

@@ -78,6 +78,15 @@ CASES = [
     ("no me deja cerrar la competencia", T, "gamificacion-competencias-entrenador"),
     ("se puede editar el entrenamiento de hoy si ya empezó la presencial", T, "calendario-asignar-dia"),
     ("puedo marcar asistencia si entreno en mi casa", R, "asistencia-qr-corredor"),
+    ("si quiero reportar bugs a quien le aviso?", T, "cuenta-acerca-de-paceron"),
+    ("de donde pueden mis amigos descargar la app?", R, "cuenta-acerca-de-paceron"),
+    ("quienes son los dueños de la app?", R, "cuenta-acerca-de-paceron"),
+    ("que pasa si me pierdo mientras hago un entrenamiento", R, "entrenar-seguridad"),
+    ("cuanto cuesta ser entrenador?", R, "roles-activar-entrenador"),
+    ("cuanto dinero puedo ganar al mes como entrenador?", T, "pagos-cobros-entrenador"),
+    ("qué significa cada indicador en la pantalla de finanzas", T, "pagos-cobros-entrenador|pagos-finanzas"),
+    ("como entrenador, puedo formar parte de mi propio grupo?", T, "grupos-gestionar"),
+    ("esta app hace facturación para el entrenador?", T, "pagos-cobros-entrenador"),
 ]
 
 

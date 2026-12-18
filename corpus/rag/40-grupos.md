@@ -11,6 +11,8 @@ Entrá al equipo y abrí la pestaña Grupos.
 En cada grupo podés tocar Ver corredores del grupo para desplegar quiénes están y Ver calendario de ese grupo para ir a su calendario. Para cambiar a un corredor de grupo, usá Mover de grupo desde el menú del corredor en la pestaña Corredores.
 
 También podés crear grupos al crear el equipo, en el paso Grupos del equipo.
+
+Vos, como entrenador, no formás parte de los grupos de tu equipo: no podés sumarte como corredor a tu propio grupo, ni competir en tu equipo. Durante una sesión presencial tu rol es dirigir y seguir a los corredores. Si querés entrenar como corredor, sumate con tu perfil de corredor a un equipo de otro entrenador.
 </section>
 
 <section id="grupos-corredor" area="grupos" title="Tu grupo dentro del equipo" role="runner" source="app/(tabs)/teams/[teamId]/index.jsx">

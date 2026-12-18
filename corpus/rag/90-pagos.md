@@ -29,7 +29,13 @@ Para cobrar necesitás tu cuenta de Mercado Pago conectada; se conecta al activa
 2. Cada corredor que entra completa el primer pago desde el equipo y después paga cada mes. El pago se divide automáticamente entre vos y Paceron.
 3. En la pestaña Corredores del equipo ves el estado de cada uno: Activo, Vencido o En prueba.
 
-En Finanzas, con el perfil de entrenador, ves tus cobros: Números mensuales con el monto cobrado en el mes actual y la variación respecto al mes anterior, Cobros por equipo, y la navegación por los 6 meses anteriores o siguientes. La lista de cobros se filtra por equipo, tipo y estado. En el Inicio del entrenador también ves lo Cobrado (ya descontada la comisión de Paceron) y lo Adeudado del período.
+Cuánto ganás depende de cuántos corredores te paguen y de la cuota de cada equipo. Por cada cuota recibís el monto bruto (lo que paga el corredor) menos la comisión de Paceron, que es el 5% del bruto: eso es el Monto neto. Ese monto no contempla impuestos, retenciones ni comisiones de procesamiento de pagos. Paceron no hace facturación: solo gestiona el cobro de las cuotas por Mercado Pago; las facturas, si corresponden, son cosa tuya.
+
+En Finanzas, con el perfil de entrenador, tenés dos pestañas:
+- Cobros: Números mensuales (Monto cobrado en el mes actual y Variación respecto al mes anterior), Adeudado y rechazado del período elegido (Adeudado y Monto rechazado), el gráfico Ingresos por mes con lo cobrado y lo adeudado de cada mes (con Ver los 6 meses anteriores o siguientes), Cobros por equipo y Por cobrar este mes, dividido en A vencer y Vencidos, con el corredor y el equipo de cada cuota. Abajo está el listado de cobros, que filtrás por Corredor, Equipo, Desde, Hasta, Tipo y Estado; cada cobro muestra el Monto y el Monto neto.
+- Pagos: lo que pagaste vos, incluidas las cuotas de tu tier de entrenador.
+
+En el Inicio del entrenador también ves lo Cobrado (ya descontada la comisión de Paceron) y lo Adeudado del período.
 </section>
 
 <section id="pagos-tiers" area="pagos" title="Tiers del entrenador: mejorar o cambiar" role="trainer" source="app/(tabs)/profile/tier-upgrade.jsx">
