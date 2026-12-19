@@ -57,6 +57,11 @@ class SDFTTrainer:
         self.skipped: Counter = Counter()
         self._agent = None
         self._client = None
+        self.progress = None  # lo crea train(); el smoke llama a evaluate() sin barra
+
+    def _tick(self, part: str, i: int, n: int) -> None:
+        if self.progress is not None:
+            self.progress.eval_tick(part, i, n)
 
     def _optimizer(self, params):
         if self.device.startswith("cuda"):
@@ -226,7 +231,8 @@ class SDFTTrainer:
 
         items = self.eval_set[: self.cfg.eval_exercises_limit or None]
         rows = []
-        for ex in items:
+        for k, ex in enumerate(items, 1):
+            self._tick("ejercicios", k, len(items))
             prompt_ids = self._ids(student_messages(ex))
             if prompt_ids.shape[1] > self.cfg.prompt_budget:
                 continue
@@ -275,7 +281,8 @@ class SDFTTrainer:
         detail_path = self.run_dir / f"sandbox_step_{self.step:04d}.jsonl"
         detail_path.unlink(missing_ok=True)
         results = []
-        for case in cases:
+        for k, case in enumerate(cases, 1):
+            self._tick("sandbox", k, len(cases))
             res = sandbox.run_case(self._agent, self._client, case)
             glog.append_jsonl(detail_path, res)
             results.append(res)
@@ -283,23 +290,33 @@ class SDFTTrainer:
 
     def evaluate(self) -> dict:
         t0 = time.time()
+        if self.progress is not None:
+            n_items = len(self.eval_set[: self.cfg.eval_exercises_limit or None])
+            n_items += len(self.cases[: self.cfg.sandbox_limit or None]) if self.cases else 0
+            self.progress.eval_start(self.step, n_items)
         summary = {"step": self.step, "exercises": self.evaluate_exercises()}
         if self.cases:
             summary["sandbox"] = self.evaluate_sandbox()
         summary["seconds"] = round(time.time() - t0, 1)
         glog.append_jsonl(self.run_dir / "evals.jsonl", summary)
         self.a.use("default")
+        if self.progress is not None:
+            self.progress.eval_end()
         return summary
 
     # -- bucle -----------------------------------------------------------------------------
     def train(self) -> None:
         cfg = self.cfg
+        from .progress import Progress
+
+        self.progress = Progress(self.run_dir, cfg.steps, cfg.eval_every, cfg.eval_at_start)
         if cfg.eval_at_start:
             print_eval(self.evaluate())
         for _ in range(cfg.steps):
             m = self.train_step()
             glog.append_jsonl(self.run_dir / "steps.jsonl", m)
             print_step(m, cfg.steps)
+            self.progress.step_done(self.step, m["seconds"])
             last = self.step == cfg.steps
             if cfg.eval_every and self.step % cfg.eval_every == 0 and not last:
                 print_eval(self.evaluate())
@@ -311,6 +328,7 @@ class SDFTTrainer:
         self.a.save(self.run_dir / "adapter", self.tok, cfg, {"step": self.step, "skipped": dict(self.skipped)})
         if self.report_fn:
             self.report_fn(self.run_dir)
+        self.progress.finish()
 
 
 def _fmt(x, nd=4):

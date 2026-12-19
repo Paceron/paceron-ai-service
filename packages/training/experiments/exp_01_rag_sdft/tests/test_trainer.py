@@ -29,7 +29,7 @@ def test_eval_at_start_can_be_skipped(tmp_path):
         t.step, t.report_fn, t.run_dir, t.tok, t.skipped = 0, None, tmp_path, None, Counter()
         seen = []
         t.evaluate = lambda: seen.append(t.step) or {"step": t.step}
-        t.train_step = lambda: (setattr(t, "step", t.step + 1), {"step": t.step})[1]
+        t.train_step = lambda: (setattr(t, "step", t.step + 1), {"step": t.step, "seconds": 1.0})[1]
         t.a = SimpleNamespace(save=lambda *a, **k: None)
         import rag_sdft_01.trainer as tr
 

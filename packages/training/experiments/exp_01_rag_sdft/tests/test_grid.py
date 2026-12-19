@@ -107,3 +107,30 @@ def test_launch_staggers_starts(tmp_path):
     launch([{"label": "a", "cmd": ok}, {"label": "b", "cmd": ok}], parallel=2, log_dir=tmp_path,
            poll_seconds=0.05, stagger_seconds=0.6)
     assert time.time() - t0 >= 0.6
+
+
+def test_progress_estimates_and_grid_view(tmp_path):
+    from rag_sdft_01.progress import Progress, grid_lines, planned_evals, read, render_line
+
+    assert planned_evals(16, 8, True) == [0, 8, 16]
+    assert planned_evals(32, 16, False) == [16, 32]
+    run = tmp_path / "g" / "a"
+    run.mkdir(parents=True)
+    (run / "config.json").write_text("{}", encoding="utf-8")
+    p = Progress(run, steps=4, eval_every=0, eval_at_start=True, echo=False)
+    assert p.eta() is None  # todavía no midió nada
+    p.eval_start(0, 2)
+    p.eval_tick("ejercicios", 1, 2)
+    p.eval_tick("sandbox", 1, 1)
+    p.eval_end()
+    p.step_done(1, 10.0)
+    s = read(run)
+    assert s["step"] == 1 and s["evals_done"] == 1 and s["evals_total"] == 2
+    assert s["eta_s"] is not None and s["eta_s"] >= 3 * 10.0  # 3 pasos + la evaluación final
+    assert 0 <= s["fraction"] < 1 and "paso 1/4" in render_line(s)
+    p.finish()
+    assert read(run)["fraction"] == 1.0
+    (tmp_path / "g" / "grid.json").write_text(json.dumps({"parallel": 2, "runs": [{"label": "a"}, {"label": "b"}]}),
+                                              encoding="utf-8")
+    lines = grid_lines(tmp_path / "g")
+    assert "1 terminadas" in lines[0] and "1 en cola" in lines[0] and any("en cola" in x for x in lines[2:])

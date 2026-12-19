@@ -94,7 +94,7 @@ def set_aside_incomplete(run_dir: Path) -> Path | None:
 
 
 def launch(jobs: list[dict], parallel: int, log_dir: Path, on_finish=None, poll_seconds: float = 5.0,
-           stagger_seconds: float = 0.0) -> list[dict]:
+           stagger_seconds: float = 0.0, on_tick=None, tick_seconds: float = 60.0) -> list[dict]:
     """Corre `jobs` ({label, cmd}) de a `parallel` procesos. Cada uno escribe su consola en log_dir/<label>.log.
 
     Cada proceso va a su ritmo (uno puede estar evaluando mientras otro entrena): apenas termina uno,
@@ -104,8 +104,11 @@ def launch(jobs: list[dict], parallel: int, log_dir: Path, on_finish=None, poll_
     env = {**os.environ, "PYTORCH_CUDA_ALLOC_CONF": os.environ.get("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True"),
            "PYTHONIOENCODING": "utf-8"}
     pending, running, results = list(jobs), [], []
-    last_start = float("-inf")
+    last_start, last_tick = float("-inf"), time.time()
     while pending or running:
+        if on_tick and time.time() - last_tick >= tick_seconds:
+            last_tick = time.time()
+            on_tick()
         while pending and len(running) < parallel and time.time() - last_start >= stagger_seconds:
             job = pending.pop(0)
             log = open(log_dir / f"{job['label']}.log", "w", encoding="utf-8")  # noqa: SIM115 - se cierra al terminar

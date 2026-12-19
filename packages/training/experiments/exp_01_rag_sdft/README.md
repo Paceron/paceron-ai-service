@@ -56,6 +56,7 @@ Todos se corren desde la raíz del repo.
 | `step_03_train.py` | El entrenamiento. Evalúa en el paso 0 (modelo base), cada `eval_every` pasos y al final. | GPU |
 | `step_04_report.py` | Rearma el `report.html` de una corrida. | cualquier máquina |
 | `step_05_grid.py` | Grid search: una corrida de `step_03` por combinación de [`grid.yaml`](grid.yaml), de a varias a la vez en la misma GPU, y un `grid_report.html` para compararlas. | GPU |
+| `step_06_progress.py` | Barras de progreso de una corrida o de una grilla entera (avance, s/paso, cuánto falta). Refresca cada 10 s; `--once` muestra una vez. | donde corre el entrenamiento |
 
 Cualquier hiperparámetro se pisa con `--set clave=valor`, por ejemplo
 `--set steps=128 --set segment_weights.thinking=0`. Los valores por defecto están en
@@ -140,6 +141,19 @@ Detalles que cuidan la comparación y la VRAM:
   en el sandbox mientras otra entrena, y apenas termina una arranca la siguiente de la cola.
 - **Arranques escalonados** (`stagger_seconds: 60`): cargar el modelo es el pico de RAM de cada
   proceso, así que no arrancan todos en el mismo segundo.
+
+### Ver el avance
+
+Cada corrida escribe `progress.json` y muestra una barra en su consola (y en `logs/<corrida>.log`)
+después de cada paso y de cada caso de evaluación. La estimación de cuánto falta usa los segundos
+por paso y por evaluación medidos en esa misma corrida, así que es mejor después del primer paso
+y de la primera evaluación. Para ver todas juntas:
+
+```bash
+uv run --no-sync python packages/training/experiments/exp_01_rag_sdft/step_06_progress.py grid-AAAAMMDD-HHMMSS
+```
+
+El lanzador de la grilla también imprime ese resumen cada minuto.
 
 ### ¿Cuántas a la vez?
 

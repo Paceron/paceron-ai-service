@@ -21,6 +21,7 @@ from pathlib import Path
 from rag_sdft_01.config import EXPERIMENT_DIR, load_config
 from rag_sdft_01.grid import grid_name, is_done, launch, load_grid, plan, set_aside_incomplete
 from rag_sdft_01.grid_report import build_grid_report
+from rag_sdft_01.progress import grid_lines
 from rag_sdft_01.run import load_split, parser
 
 
@@ -92,7 +93,8 @@ def main() -> None:
                      *[a for o in args.overrides + it["overrides"] for a in ("--set", o)]]}
             for it in items]
     results = launch(jobs, parallel, grid_dir / "logs", on_finish=lambda _: build_grid_report(grid_dir),
-                     stagger_seconds=float(spec.stagger_seconds) if parallel > 1 else 0.0)
+                     stagger_seconds=float(spec.stagger_seconds) if parallel > 1 else 0.0,
+                     on_tick=lambda: print("\n" + "\n".join(grid_lines(grid_dir)) + "\n", flush=True))
     report = build_grid_report(grid_dir)
     failed = [r["label"] for r in results if r["returncode"] != 0]
     print(f"\nListo. Comparación: {report}")
