@@ -1,0 +1,57 @@
+# exp-01 · RAG · SDFT con LoRA-FA sobre Qwen2.5-7B-Instruct (4-bit NF4).
+# Valores de partida tomados de la mejor corrida de exp-01 (r16, C64, ema 0.997, 2 queries por paso).
+# Cualquier clave se pisa desde la línea de comandos: --set steps=128 --set segment_weights.thinking=0
+
+run_name: auto            # auto = fecha y hora
+seed: 42
+
+dataset: var/dataset/rag_ejercicios.jsonl
+questions: var/preguntas/preguntas.jsonl
+scenarios: [var/escenarios/refusals.json, var/escenarios/no_documentadas.json]
+output_dir: var/trainings/exp_01_rag_sdft
+eval_fraction: 0.15       # por traza, estratificado por fuente
+
+model_name: Qwen/Qwen2.5-7B-Instruct
+load_in_4bit: true
+dtype: bfloat16
+device: cuda
+gradient_checkpointing: true
+
+lora_r: 16
+lora_alpha: 32
+freeze_a: true            # LoRA-FA
+
+steps: 64
+queries_per_batch: 2
+learning_rate: 2.0e-4
+warmup_steps: 6
+ema_decay: 0.997
+loss_temperature: 1.0
+max_grad_norm: 1.0
+
+# null = los mismos topes que el RagAgent (PACERON_MAX_OUTPUT_TOKENS / PACERON_MAX_MODEL_LEN).
+max_new_tokens: null
+max_model_len: null
+teacher_extra_tokens: 2048
+gen_temperature: 0.7      # sampling on-policy al entrenar; en la evaluación se genera greedy como el agente
+gen_top_p: 0.9
+demo_placement: extra_user
+
+# Máscara de la pérdida por segmento del mensaje (0 = no entrena esa parte).
+segment_weights:
+  thinking: 1.0
+  tool_name: 1.0
+  argument: 1.0
+  tool_call_syntax: 1.0
+  other: 1.0
+num_loss_tokens_to_skip: 0
+
+log_top_k: 10
+eval_every: 16
+eval_exercises_limit: 0
+sandbox_limit: 0
+embedder_device: cuda
+index_cache: ~/.cache/paceron-ai
+report_every: 8
+report_max_train_records: 60
+save_every: 0

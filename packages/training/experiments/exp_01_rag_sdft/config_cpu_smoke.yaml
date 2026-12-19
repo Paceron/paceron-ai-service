@@ -1,0 +1,10 @@
+# Solo para probar el código de punta a punta en una máquina sin GPU (Windows incluido):
+# mismo pipeline con Qwen2.5-0.5B en CPU, sin 4-bit. No sirve para sacar conclusiones del entrenamiento.
+model_name: Qwen/Qwen2.5-0.5B-Instruct
+load_in_4bit: false
+dtype: float32
+device: cpu
+gradient_checkpointing: false
+embedder_device: cpu
+lora_r: 4
+lora_alpha: 8

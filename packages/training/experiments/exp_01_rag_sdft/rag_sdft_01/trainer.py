@@ -1,0 +1,323 @@
+"""Entrenador SDFT on-policy (adaptado de exp-01 a ejercicios multiturno con herramientas).
+
+Un paso:
+1. Para cada ejercicio del batch, el student genera UN mensaje (thinking + tool_call) viendo solo el
+   prefijo de la conversación (sampling, temperatura 0.7, top-p 0.9).
+2. Esos mismos tokens se puntúan con el student (con gradiente) y con el teacher (sin gradiente),
+   que además ve la demostración de DeepSeek para ese ejercicio.
+3. Pérdida: KL(teacher ‖ student) por token, promediada con pesos por segmento.
+4. Paso del optimizador sobre las B del student, y después la EMA del teacher.
+
+Cada grading queda registrado con el top-k de ambos modelos en cada posición (grading_log.py).
+"""
+
+from __future__ import annotations
+
+import math
+import random
+import time
+from collections import Counter, defaultdict
+from pathlib import Path
+
+import torch
+
+from . import grading_log as glog
+from .config import Config
+from .data import encode, student_messages, teacher_messages
+from .losses import forward_kl, log_probs, position_stats, token_weights, weighted_mean
+from .segments import segment_tokens, token_bytes, token_texts
+
+
+def _vram_gb() -> float | None:
+    return round(torch.cuda.max_memory_allocated() / 1e9, 2) if torch.cuda.is_available() else None
+
+
+class SDFTTrainer:
+    def __init__(self, adapters, tokenizer, cfg: Config, train_set: list[dict], eval_set: list[dict],
+                 cases: list[dict], run_dir: Path, report_fn=None):
+        from transformers import get_linear_schedule_with_warmup
+
+        self.a, self.tok, self.cfg = adapters, tokenizer, cfg
+        self.model = adapters.model
+        self.train_set, self.eval_set, self.cases = train_set, eval_set, cases
+        self.run_dir = run_dir
+        self.report_fn = report_fn
+        self.device = cfg.device
+        params = adapters.trainable_parameters()
+        self.optimizer = self._optimizer(params)
+        self.scheduler = get_linear_schedule_with_warmup(self.optimizer, cfg.warmup_steps, max(cfg.steps, 1))
+        self.text_of = glog.TokenText(tokenizer)
+        from .model import stop_token_ids
+
+        self.stop_ids = stop_token_ids(adapters.model, tokenizer)
+        self.rng = random.Random(cfg.seed)
+        self._order: list[int] = []
+        self.step = 0
+        self.skipped: Counter = Counter()
+        self._agent = None
+        self._client = None
+
+    def _optimizer(self, params):
+        if self.device.startswith("cuda"):
+            try:
+                import bitsandbytes as bnb
+
+                return bnb.optim.PagedAdamW8bit(params, lr=self.cfg.learning_rate, betas=(0.9, 0.999), weight_decay=0.01)
+            except Exception as e:  # noqa: BLE001 - sin bnb se sigue con AdamW estándar
+                print(f"⚠️ PagedAdamW8bit no disponible ({e}); uso AdamW")
+        return torch.optim.AdamW(params, lr=self.cfg.learning_rate, betas=(0.9, 0.999), weight_decay=0.01)
+
+    # -- datos ----------------------------------------------------------------------------
+    def next_batch(self) -> list[dict]:
+        """Recorre el set de entrenamiento en permutaciones sucesivas (todos pasan antes de repetir)."""
+        batch = []
+        while len(batch) < self.cfg.queries_per_batch:
+            if not self._order:
+                self._order = list(range(len(self.train_set)))
+                self.rng.shuffle(self._order)
+            batch.append(self.train_set[self._order.pop()])
+        return batch
+
+    def _ids(self, messages: list[dict]) -> torch.Tensor:
+        return torch.tensor([encode(self.tok, messages)], device=self.device)
+
+    # -- generación y puntuación ----------------------------------------------------------
+    @torch.no_grad()
+    def generate(self, prompt_ids: torch.Tensor, *, sample: bool, max_new_tokens: int) -> torch.Tensor:
+        self.a.use("default")
+        self.model.eval()
+        kwargs = ({"do_sample": True, "temperature": self.cfg.gen_temperature, "top_p": self.cfg.gen_top_p}
+                  if sample else {"do_sample": False})
+        out = self.model.generate(
+            input_ids=prompt_ids, attention_mask=torch.ones_like(prompt_ids), max_new_tokens=max_new_tokens,
+            eos_token_id=self.stop_ids, pad_token_id=self.tok.pad_token_id, use_cache=True, **kwargs,
+        )
+        return out[0, prompt_ids.shape[1]:].detach()
+
+    def _logits(self, prompt_ids: torch.Tensor, gen_ids: torch.Tensor) -> torch.Tensor:
+        """Logits que predicen cada token generado: (n, V)."""
+        inp = torch.cat([prompt_ids, gen_ids.view(1, -1)], dim=1)
+        out = self.model(input_ids=inp, attention_mask=torch.ones_like(inp), use_cache=False)
+        p = prompt_ids.shape[1]
+        return out.logits[0, p - 1: p - 1 + gen_ids.shape[0]]
+
+    def grade(self, ex: dict, prompt_ids: torch.Tensor, gen_ids: torch.Tensor, *, kind: str,
+              with_grad: bool, drift: bool = False):
+        """Puntúa la generación con student y teacher. Devuelve (loss o None, registro) o (None, None) si no entra."""
+        cfg = self.cfg
+        n = int(gen_ids.shape[0])
+        t_ids = self._ids(teacher_messages(ex, cfg.demo_placement))
+        if t_ids.shape[1] + n > cfg.max_model_len + cfg.teacher_extra_tokens:
+            self.skipped["teacher_too_long"] += 1
+            return None, None
+
+        self.a.use("default")
+        self.model.train(with_grad)
+        with torch.set_grad_enabled(with_grad):
+            s_lp = log_probs(self._logits(prompt_ids, gen_ids), cfg.loss_temperature)
+        self.a.use("teacher")
+        with torch.no_grad():
+            t_lp = log_probs(self._logits(t_ids, gen_ids), cfg.loss_temperature)
+        self.a.use("default")
+
+        pieces = token_bytes(self.tok, gen_ids.tolist())
+        segments = segment_tokens(pieces)
+        weights = token_weights(segments, cfg.segment_weights, cfg.num_loss_tokens_to_skip).to(s_lp.device)
+        kl = forward_kl(s_lp, t_lp)
+        loss = weighted_mean(kl, weights)
+        stats = position_stats(s_lp, t_lp, gen_ids, cfg.log_top_k)
+
+        extra: dict = {
+            "prompt_tokens": int(prompt_ids.shape[1]), "teacher_prompt_tokens": int(t_ids.shape[1]),
+            # Cortado por max_new_tokens (no llegó a un EOS): en el agente sería un error de formato.
+            "truncated": int(gen_ids[-1]) not in self.stop_ids,
+        }
+        if drift:
+            with torch.no_grad(), self.a.base():
+                b_lp = log_probs(self._logits(prompt_ids, gen_ids), cfg.loss_temperature)
+            extra["drift_kl"] = round(float(forward_kl(s_lp.detach(), b_lp).mean()), 5)
+        record = glog.build_record(
+            kind=kind, step=self.step, exercise=ex,
+            student_text=self.tok.decode(gen_ids, skip_special_tokens=True),
+            gen_ids=gen_ids.tolist(), tokens=token_texts(pieces), segments=segments,
+            weights=weights.tolist(), stats=stats, text_of=self.text_of, extra=extra,
+        )
+        return loss, record
+
+    # -- un paso de entrenamiento ---------------------------------------------------------
+    def train_step(self) -> dict:
+        cfg = self.cfg
+        t0 = time.time()
+        batch = self.next_batch()
+        records, losses = [], []
+        for ex in batch:
+            prompt_ids = self._ids(student_messages(ex))
+            if prompt_ids.shape[1] > cfg.prompt_budget:  # el agente tampoco lo mandaría así
+                self.skipped["student_too_long"] += 1
+                continue
+            fp0 = self.a.fingerprint()
+            gen_ids = self.generate(prompt_ids, sample=True, max_new_tokens=cfg.max_new_tokens)
+            assert self.a.fingerprint() == fp0, "ON-POLICY VIOLADO: cambiaron los pesos durante la generación"
+            if gen_ids.shape[0] == 0:
+                self.skipped["empty_generation"] += 1
+                continue
+            loss, record = self.grade(ex, prompt_ids, gen_ids, kind="train", with_grad=True)
+            assert self.a.fingerprint() == fp0, "ON-POLICY VIOLADO: cambiaron los pesos entre generar y puntuar"
+            if record is None or loss is None:
+                continue
+            (loss / len(batch)).backward()
+            losses.append(float(loss.detach()))
+            glog.append_gz(self.run_dir / "gradings_train.jsonl.gz", record)
+            records.append(record)
+            del loss
+
+        grad_norm = None
+        if losses:
+            grad_norm = float(torch.nn.utils.clip_grad_norm_(self.a.trainable_parameters(), cfg.max_grad_norm))
+            self.optimizer.step()
+            self.scheduler.step()
+        self.optimizer.zero_grad(set_to_none=True)
+        # EMA del teacher DESPUÉS del paso del optimizador, para que siga los pesos ya actualizados.
+        self.a.ema_update(cfg.ema_decay)
+        self.step += 1
+        if self.device.startswith("cuda") and self.step % 10 == 0:
+            torch.cuda.empty_cache()
+
+        seg_kl, seg_n = defaultdict(float), Counter()
+        for r in records:
+            for s, v in r["kl_by_segment"].items():
+                seg_kl[s] += v * r["tokens_by_segment"][s]
+                seg_n[s] += r["tokens_by_segment"][s]
+        return {
+            "step": self.step,
+            "loss": round(sum(losses) / len(losses), 5) if losses else None,
+            "kl_mean": round(sum(r["kl_mean"] * r["n_tokens"] for r in records) / max(sum(r["n_tokens"] for r in records), 1), 5) if records else None,
+            "kl_by_segment": {s: round(seg_kl[s] / seg_n[s], 5) for s in sorted(seg_n)},
+            "tokens_by_segment": dict(sorted(seg_n.items())),
+            "valid": len(losses), "batch": len(batch),
+            "exercises": [r["exercise_id"] for r in records],
+            "lr": self.scheduler.get_last_lr()[0], "grad_norm": grad_norm,
+            "b_norm": self.a.b_norms(),
+            "skipped_total": dict(self.skipped),
+            "seconds": round(time.time() - t0, 2), "vram_max_gb": _vram_gb(),
+        }
+
+    # -- evaluación -------------------------------------------------------------------------
+    def evaluate_exercises(self) -> dict:
+        """Gradings sin gradiente sobre los ejercicios apartados (salida greedy del student)."""
+        from paceron_common.output_format import FormatError, parse_response
+
+        items = self.eval_set[: self.cfg.eval_exercises_limit or None]
+        rows = []
+        for ex in items:
+            prompt_ids = self._ids(student_messages(ex))
+            if prompt_ids.shape[1] > self.cfg.prompt_budget:
+                continue
+            gen_ids = self.generate(prompt_ids, sample=False, max_new_tokens=self.cfg.max_new_tokens)
+            if gen_ids.shape[0] == 0:
+                continue
+            _, record = self.grade(ex, prompt_ids, gen_ids, kind="eval", with_grad=False, drift=True)
+            if record is None:
+                continue
+            try:
+                call = parse_response(record["student_text"]).call
+                fmt, name, args = True, call.name, call.arguments
+            except FormatError:
+                fmt, name, args = False, None, {}
+            demo_call = parse_response(ex["demo"]["content"]).call
+            record["checks"] = {
+                "syntax_ok": fmt, "tool_match": name == demo_call.name,
+                "close_chat_match": (args.get("close_chat") == demo_call.arguments.get("close_chat"))
+                if demo_call.name == "refuse" else None,
+            }
+            glog.append_gz(self.run_dir / "gradings_eval.jsonl.gz", record)
+            rows.append(record)
+
+        def mean(key):
+            vals = [r[key] for r in rows if r.get(key) is not None]
+            return round(sum(vals) / len(vals), 5) if vals else None
+
+        def rate(key):
+            vals = [r["checks"][key] for r in rows if r["checks"][key] is not None]
+            return round(sum(vals) / len(vals), 4) if vals else None
+
+        return {"n": len(rows), "kl_mean": mean("kl_mean"), "drift_kl": mean("drift_kl"),
+                "syntax_ok": rate("syntax_ok"), "tool_match": rate("tool_match"),
+                "close_chat_match": rate("close_chat_match")}
+
+    def evaluate_sandbox(self) -> dict:
+        from . import sandbox
+
+        if self._agent is None:
+            self._client = sandbox.HFChatClient(self.a, self.tok, self.device)
+            self._agent = sandbox.build_agent(self.cfg, self._client)
+        cases = self.cases[: self.cfg.sandbox_limit or None]
+        detail_path = self.run_dir / f"sandbox_step_{self.step:04d}.jsonl"
+        detail_path.unlink(missing_ok=True)
+        results = []
+        for case in cases:
+            res = sandbox.run_case(self._agent, self._client, case)
+            glog.append_jsonl(detail_path, res)
+            results.append(res)
+        return sandbox.summarize(results)
+
+    def evaluate(self) -> dict:
+        t0 = time.time()
+        summary = {"step": self.step, "exercises": self.evaluate_exercises()}
+        if self.cases:
+            summary["sandbox"] = self.evaluate_sandbox()
+        summary["seconds"] = round(time.time() - t0, 1)
+        glog.append_jsonl(self.run_dir / "evals.jsonl", summary)
+        self.a.use("default")
+        return summary
+
+    # -- bucle -----------------------------------------------------------------------------
+    def train(self) -> None:
+        cfg = self.cfg
+        print_eval(self.evaluate())
+        for _ in range(cfg.steps):
+            m = self.train_step()
+            glog.append_jsonl(self.run_dir / "steps.jsonl", m)
+            print_step(m, cfg.steps)
+            last = self.step == cfg.steps
+            if cfg.eval_every and self.step % cfg.eval_every == 0 and not last:
+                print_eval(self.evaluate())
+            if cfg.save_every and self.step % cfg.save_every == 0 and not last:
+                self.a.save(self.run_dir / f"adapter_step_{self.step:04d}", self.tok, cfg, {"step": self.step})
+            if self.report_fn and cfg.report_every and self.step % cfg.report_every == 0:
+                self.report_fn(self.run_dir)
+        print_eval(self.evaluate())
+        self.a.save(self.run_dir / "adapter", self.tok, cfg, {"step": self.step, "skipped": dict(self.skipped)})
+        if self.report_fn:
+            self.report_fn(self.run_dir)
+
+
+def _fmt(x, nd=4):
+    return "—" if x is None or (isinstance(x, float) and math.isnan(x)) else f"{x:.{nd}f}"
+
+
+def print_step(m: dict, total: int) -> None:
+    segs = " ".join(f"{s}={v:.3f}" for s, v in m["kl_by_segment"].items())
+    print(f"[paso {m['step']:>4}/{total}] loss={_fmt(m['loss'])} KL={_fmt(m['kl_mean'])} | {segs} | "
+          f"válidos {m['valid']}/{m['batch']} lr={m['lr']:.2e} |g|={_fmt(m['grad_norm'], 3)} "
+          f"{m['seconds']}s VRAM={m['vram_max_gb']}GB", flush=True)
+
+
+def print_eval(s: dict) -> None:
+    e = s["exercises"]
+    print(f"\n=== Evaluación en el paso {s['step']} ({s['seconds']}s) ===")
+    print(f"Ejercicios apartados ({e['n']}): KL(teacher‖student)={_fmt(e['kl_mean'])} "
+          f"drift KL(base‖student)={_fmt(e['drift_kl'])} sintaxis={e['syntax_ok']} herramienta={e['tool_match']} "
+          f"close_chat={e['close_chat_match']}")
+    if "sandbox" in s:
+        sb = s["sandbox"]
+
+        def r(k):
+            v = sb.get(k)
+            return f"{v['ok']}/{v['n']}" if v else "—"
+
+        print(f"Sandbox ({sb['cases']} casos): éxito {r('success')} · sección en ≤3 búsquedas {r('retrieval_hit_within_3')} "
+              f"(1ra: {r('retrieval_hit_first')}) · herramienta {r('tool_ok')} "
+              f"(por iteración {sb['tool_ok_per_iteration']['ok']}/{sb['tool_ok_per_iteration']['n']}) · "
+              f"close_chat {r('close_chat_ok')} · sintaxis {r('syntax_ok')}")
+    print(flush=True)
