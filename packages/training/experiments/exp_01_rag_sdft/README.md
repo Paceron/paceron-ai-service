@@ -22,11 +22,28 @@ esto:
 1. El student genera un mensaje viendo solo el prefijo, con sampling a T=0,7 y top-p 0,9.
 2. Esos mismos tokens se puntúan dos veces: con el student (con gradiente) y con el teacher (sin
    gradiente), que además ve la demostración.
-3. La pérdida es KL(teacher ‖ student) por token, promediada con pesos por segmento.
+3. La pérdida se calcula por token y se promedia con pesos por segmento. Por defecto es la **KL
+   simétrica**: mitad KL(teacher ‖ student) y mitad KL(student ‖ teacher) (ver «La pérdida»).
 4. Se aplica el paso del optimizador sobre las B del student y después se actualiza la EMA del
    teacher.
 
 Con LoRA-FA (la A queda congelada) la EMA es exacta: EMA(B·A) = EMA(B)·A.
+
+### La pérdida
+
+`loss` en la config elige la divergencia y `loss_mix` la mezcla, de 0 (se porta como la forward:
+cubre) a 1 (como la reverse: elige):
+
+| `loss` | Qué calcula | Cuándo |
+|---|---|---|
+| `forward` | KL(teacher ‖ student). La del exp-01. | Castiga que el student se olvide de una opción del teacher. |
+| `reverse` | KL(student ‖ teacher). | Castiga que el student diga algo que el teacher no diría. Sola no recupera opciones olvidadas. |
+| `mixed` | (1 − loss_mix)·forward + loss_mix·reverse. **Por defecto, con 0,5: la KL simétrica.** | Las dos cosas a la vez. No tiene techo: el recorte del gradiente amortigua los picos. |
+| `jsd` | Jensen-Shannon generalizada de GKD, con β = loss_mix. | Acotada (≤ ln 2), la más estable; empuja poco cuando el student está lejos. |
+
+Cada registro guarda cuánto aporta cada término (`loss_parts`: en `mixed`, el aporte de la forward
+y el de la reverse, que suman la pérdida), y también por segmento. Las dos KL se registran siempre,
+se use la que se use.
 
 ## Pasos
 
@@ -119,6 +136,10 @@ Detalles que cuidan la comparación y la VRAM:
   vez antes de lanzar, para que las corridas no escriban la misma caché a la vez.
 - **`PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True`** en cada proceso, para que la memoria
   fragmentada de uno no le quite lugar a los otros.
+- **Cada corrida va a su ritmo:** no hay sincronización entre procesos. Una puede estar evaluando
+  en el sandbox mientras otra entrena, y apenas termina una arranca la siguiente de la cola.
+- **Arranques escalonados** (`stagger_seconds: 60`): cargar el modelo es el pico de RAM de cada
+  proceso, así que no arrancan todos en el mismo segundo.
 
 ### ¿Cuántas a la vez?
 
@@ -184,15 +205,16 @@ Todo queda en `var/trainings/exp_01_rag_sdft/runs/<run_name>/`:
 
 ```json
 {"tok": " cuota", "id": 76543, "seg": "argument", "w": 1.0,
- "kl": 0.41, "rkl": 0.38, "lp_s": -1.92, "lp_t": -0.31, "h_s": 2.1, "h_t": 0.9,
+ "kl": 0.41, "rkl": 0.38, "loss": 0.395, "lp_s": -1.92, "lp_t": -0.31, "h_s": 2.1, "h_t": 0.9,
  "top_s": [[" pago", 0.31], [" cuota", 0.15], ...],
  "top_t": [[" cuota", 0.73], [" pago", 0.08], ...]}
 ```
 
 | Campo | Qué es |
 |---|---|
-| `kl` | KL(teacher ‖ student) en esa posición: la señal de entrenamiento. |
-| `rkl` | KL(student ‖ teacher). Solo se registra; no entra en la pérdida. |
+| `kl` | KL forward, KL(teacher ‖ student), en esa posición. |
+| `rkl` | KL reverse, KL(student ‖ teacher), en esa posición. |
+| `loss` | La pérdida en esa posición según `loss` (con `mixed` 0,5: la media de `kl` y `rkl`). |
 | `lp_s`, `lp_t` | Log-prob del token generado bajo el student y bajo el teacher. |
 | `h_s`, `h_t` | Entropías del student y del teacher. |
 | `top_s`, `top_t` | Los 10 tokens más probables de cada uno (`log_top_k`). |
@@ -206,13 +228,15 @@ Si la corrida se corta, lo escrito hasta ese momento se puede leer igual.
 
 - **Curvas:**
   - KL(teacher ‖ student) por paso, de entrenamiento y de evaluación;
-  - KL por segmento del mensaje;
+  - cuánto aporta cada término a la pérdida (forward y reverse), en entrenamiento y evaluación;
+  - KL forward o reverse por segmento del mensaje (se elige arriba del gráfico);
   - drift;
   - las métricas del sandbox en cada evaluación.
 
   Cada curva tiene su tabla.
 - **Explorador token por token:** se elige un grading (de entrenamiento o de evaluación, por paso y
-  ejercicio). El texto del student aparece coloreado por la KL de cada posición. Al hacer clic en un
+  ejercicio). El texto del student aparece coloreado por la pérdida, la KL forward o la KL reverse de
+  cada posición (se elige). Al hacer clic en un
   token se ven, lado a lado, el top-10 del student y el del teacher, con sus probabilidades y el
   token generado marcado. Con ← y → se recorre el texto.
 
@@ -227,7 +251,7 @@ ejemplo, entrenar solo la llamada a la herramienta y no el razonamiento:
 python -m uv run --no-sync python packages/training/experiments/exp_01_rag_sdft/step_03_train.py --set run_name=sin-thinking --set segment_weights.thinking=0
 ```
 
-Como `kl_by_segment` se registra siempre con todos los tokens, también se ve qué hace la KL en las
+Como `kl_by_segment` y `rkl_by_segment` se registran siempre con todos los tokens, también se ve qué hace la KL en las
 partes que no se entrenan. `num_loss_tokens_to_skip` saca los primeros N tokens, como en el exp-01.
 
 ## Diferencias con el exp-01
@@ -246,6 +270,8 @@ partes que no se entrenan. `num_loss_tokens_to_skip` saca los primeros N tokens,
   cambio de adapter pasa por `Adapters.use()`, que repone la política de LoRA-FA. En el exp-01 las
   A no llegaban a actualizarse (no estaban en el optimizador), pero sus gradientes sí entraban en
   `clip_grad_norm_`.
+- **Pérdida:** el exp-01 usaba solo la KL forward; acá la de por defecto es la simétrica
+  (`loss: mixed`, `loss_mix: 0.5`). Con `--set loss=forward` se vuelve a la del exp-01.
 - **Scripts por pasos** en vez de notebooks, con tests unitarios en `tests/`:
 
 ```powershell

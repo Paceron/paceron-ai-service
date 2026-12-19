@@ -103,10 +103,12 @@ def main() -> None:
     b0, tb0, a0 = lora(a, "default", "lora_B"), lora(a, "teacher", "lora_B"), lora(a, "default", "lora_A")
     for _ in range(2):
         m = trainer.train_step()
-        print(f"   paso {m['step']}: loss={m['loss']} KL={m['kl_mean']} válidos={m['valid']}/{m['batch']} "
+        print(f"   paso {m['step']}: loss={m['loss']} ({cfg.loss}: {m['loss_parts']}) KL={m['kl_mean']} "
+              f"KLr={m['rkl_mean']} válidos={m['valid']}/{m['batch']} "
               f"|g|={m['grad_norm']} {m['seconds']}s VRAM={m['vram_max_gb']}GB")
         assert m["valid"] > 0, "ningún ejercicio válido en el paso"
         assert m["loss"] is not None and math.isfinite(m["loss"]) and m["loss"] >= 0, "pérdida inválida"
+        assert abs(sum(m["loss_parts"].values()) - m["loss"]) < 1e-3, "los aportes no suman la pérdida"
         glog.append_jsonl(trainer.run_dir / "steps.jsonl", m)
     b1, tb1, a1 = lora(a, "default", "lora_B"), lora(a, "teacher", "lora_B"), lora(a, "default", "lora_A")
     assert any(not torch.equal(b0[k], b1[k]) for k in b0), "las B del student no se movieron"

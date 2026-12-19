@@ -26,6 +26,11 @@ queries_per_batch: 2
 learning_rate: 2.0e-4
 warmup_steps: 6
 ema_decay: 0.997
+# Pérdida: forward (la del exp-01) | reverse | mixed | jsd. loss_mix va de 0 (como la forward) a 1
+# (como la reverse). mixed + 0.5 = KL simétrica: 0.5·KL(teacher‖student) + 0.5·KL(student‖teacher).
+# En jsd, loss_mix es el β de GKD.
+loss: mixed
+loss_mix: 0.5
 loss_temperature: 1.0
 max_grad_norm: 1.0
 

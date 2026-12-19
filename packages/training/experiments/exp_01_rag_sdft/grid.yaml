@@ -5,6 +5,7 @@
 
 name: auto        # auto = grid-<fecha y hora>
 parallel: 1       # corridas a la vez en la misma GPU (ver README: cómo elegirlo)
+stagger_seconds: 60   # separa los arranques: cargar el modelo es el pico de RAM de cada corrida
 
 common:
   steps: 32

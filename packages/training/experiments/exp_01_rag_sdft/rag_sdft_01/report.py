@@ -22,7 +22,8 @@ def _sample(items: list, k: int) -> list:
 
 def _slim(r: dict) -> dict:
     keep = ("kind", "step", "exercise_id", "demo_tool", "student_text", "demo_text", "n_tokens", "kl_mean",
-            "loss", "kl_by_segment", "drift_kl", "truncated", "checks", "positions")
+            "loss", "loss_parts", "rkl_mean", "kl_by_segment", "rkl_by_segment", "drift_kl", "truncated", "checks",
+            "positions")
     return {k: r[k] for k in keep if k in r}
 
 
@@ -84,7 +85,9 @@ pre.txt{white-space:pre-wrap;font:12px/1.5 ui-monospace,Consolas,monospace;backg
 <h2>Divergencia KL</h2>
 <div class="grid">
  <div class="card"><h3>KL(teacher ‖ student) por paso</h3><p class="muted">Media por token sobre la generación del student. Entrenamiento: los ejercicios del paso (con sampling). Evaluación: ejercicios apartados (greedy).</p><div id="c-kl"></div></div>
- <div class="card"><h3>KL por segmento del mensaje (entrenamiento)</h3><p class="muted">Dónde se concentra la señal: razonamiento, nombre de la herramienta, argumentos, sintaxis del tool_call.</p><div id="c-seg"></div></div>
+ <div class="card"><h3>Cuánto aporta cada término a la pérdida</h3><p class="muted">Con la pérdida mixta (simétrica con 0,5): forward = (1−mix)·KL(teacher‖student), reverse = mix·KL(student‖teacher). Suman la pérdida. Entrenamiento en línea, evaluación en puntos.</p><div id="c-parts"></div></div>
+ <div class="card"><h3>Por segmento del mensaje (entrenamiento)</h3><p class="muted">Dónde se concentra la señal: razonamiento, nombre de la herramienta, argumentos, sintaxis del tool_call.</p>
+  <select id="segm" style="margin-bottom:6px"><option value="kl_by_segment">KL forward</option><option value="rkl_by_segment">KL reverse</option></select><div id="c-seg"></div></div>
  <div class="card"><h3>Drift: KL(base ‖ student) en evaluación</h3><p class="muted">Cuánto se alejó el student del modelo base sobre sus propias salidas.</p><div id="c-drift"></div></div>
  <div class="card"><h3>Sandbox: agente RAG real con el student</h3><p class="muted">Tasa de casos correctos en cada evaluación (paso 0 = modelo base).</p><div id="c-sb"></div></div>
 </div>
@@ -94,7 +97,8 @@ pre.txt{white-space:pre-wrap;font:12px/1.5 ui-monospace,Consolas,monospace;backg
  <div class="row" style="align-items:center;flex-wrap:wrap;gap:10px">
   <select id="rec" style="flex:3 1 380px"></select>
   <select id="seg" style="flex:1 1 160px"><option value="">Todos los segmentos</option></select>
-  <span class="scale">KL 0 <i></i> <span id="kmax"></span></span>
+  <select id="colorby" style="flex:1 1 160px"><option value="loss">Color: pérdida</option><option value="kl">Color: KL forward</option><option value="rkl">Color: KL reverse</option></select>
+  <span class="scale"><span id="kname">pérdida</span> 0 <i></i> <span id="kmax"></span></span>
  </div>
  <div class="kv" id="rinfo" style="margin-top:10px"></div>
  <div class="row">
@@ -165,6 +169,7 @@ function lineChart(el, series, {yfmt = v => f(v, 2), ymin = 0, ymax = null} = {}
 
 const steps = D.steps, evals = D.evals;
 const SEGS = ['thinking', 'tool_name', 'argument', 'tool_call_syntax', 'other'];
+const PARTN = {forward: 'aporte forward', reverse: 'aporte reverse', jsd: 'JSD'};
 const SB = [['success', 'éxito'], ['retrieval_hit_within_3', 'sección en ≤3 búsquedas'], ['tool_ok', 'herramienta correcta'],
             ['close_chat_ok', 'close_chat correcto'], ['syntax_ok', 'sintaxis']];
 function drawCharts() {
@@ -172,14 +177,23 @@ lineChart(document.getElementById('c-kl'), [
   {name: 'entrenamiento', c: '--s1', pts: steps.filter(s => s.kl_mean != null).map(s => [s.step, s.kl_mean])},
   {name: 'evaluación (apartados)', c: '--s2', dots: true, pts: evals.filter(e => e.exercises && e.exercises.kl_mean != null).map(e => [e.step, e.exercises.kl_mean])},
 ]);
+const partNames = [...new Set(steps.flatMap(s => Object.keys(s.loss_parts || {})))];
+lineChart(document.getElementById('c-parts'), [
+  {name: 'pérdida total', c: '--s3', pts: steps.filter(s => s.loss != null).map(s => [s.step, s.loss])},
+  ...partNames.map((k, i) => ({name: PARTN[k] || k, c: '--s' + (i + 1), pts: steps.filter(s => s.loss_parts && s.loss_parts[k] != null).map(s => [s.step, s.loss_parts[k]])})),
+  ...partNames.map((k, i) => ({name: (PARTN[k] || k) + ' (eval)', c: '--s' + (i + 1), dots: true,
+    pts: evals.filter(e => e.exercises && e.exercises.loss_parts && e.exercises.loss_parts[k] != null).map(e => [e.step, e.exercises.loss_parts[k]])})),
+]);
+const segKey = document.getElementById('segm').value;
 lineChart(document.getElementById('c-seg'), SEGS.map((s, i) => ({name: SEGN[s], c: '--s' + (i + 1),
-  pts: steps.filter(st => st.kl_by_segment && st.kl_by_segment[s] != null).map(st => [st.step, st.kl_by_segment[s]])})));
+  pts: steps.filter(st => st[segKey] && st[segKey][s] != null).map(st => [st.step, st[segKey][s]])})));
 lineChart(document.getElementById('c-drift'), [{name: 'drift', c: '--s1', dots: true,
   pts: evals.filter(e => e.exercises && e.exercises.drift_kl != null).map(e => [e.step, e.exercises.drift_kl])}]);
 lineChart(document.getElementById('c-sb'), SB.map(([k, n], i) => ({name: n, c: '--s' + (i + 1), dots: true,
   pts: evals.filter(e => e.sandbox && e.sandbox[k]).map(e => [e.step, e.sandbox[k].rate])})), {yfmt: pct, ymax: 1});
 }
 drawCharts();
+document.getElementById('segm').addEventListener('change', drawCharts);
 let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(drawCharts, 150); });
 
 // tabla de evaluaciones
@@ -192,23 +206,29 @@ document.getElementById('evt').innerHTML = '<tr><th>paso</th><th>KL apartados</t
       `<td>${s.tool_ok_per_iteration ? s.tool_ok_per_iteration.ok + '/' + s.tool_ok_per_iteration.n : '—'}</td><td>${frac(s.close_chat_ok)}</td><td>${frac(s.syntax_ok)}</td></tr>`; }).join('');
 
 // explorador
-const recSel = document.getElementById('rec'), segSel = document.getElementById('seg');
+const recSel = document.getElementById('rec'), segSel = document.getElementById('seg'), colorBy = document.getElementById('colorby');
 D.records.forEach((r, i) => { const o = document.createElement('option'); o.value = i;
   o.textContent = `${r.kind === 'eval' ? 'eval' : 'train'} · paso ${r.step} · ${r.exercise_id} · KL ${f(r.kl_mean)}${r.truncated ? ' · cortado' : ''}`; recSel.appendChild(o); });
 SEGS.forEach(s => { const o = document.createElement('option'); o.value = s; o.textContent = SEGN[s]; segSel.appendChild(o); });
 let cur = null, selIdx = null;
 function showRecord() {
   cur = D.records[+recSel.value]; if (!cur) return;
-  const kls = cur.positions.map(p => p.kl).sort((a, b) => a - b);
+  const by = colorBy.value, val = p => p[by] ?? (by === 'loss' ? p.kl : 0);
+  const kls = cur.positions.map(val).sort((a, b) => a - b);
   const kmax = Math.max(kls[Math.floor(kls.length * 0.95)] || 0, 0.05);
   document.getElementById('kmax').textContent = f(kmax, 2) + '+';
+  document.getElementById('kname').textContent = colorBy.options[colorBy.selectedIndex].text.replace('Color: ', '');
   const seg = segSel.value;
   document.getElementById('toks').innerHTML = cur.positions.map((p, i) =>
-    `<span class="tk${seg && p.seg !== seg ? ' dim' : ''}" data-i="${i}" style="background:rgba(var(--heat),${(Math.min(p.kl / kmax, 1) * 0.9).toFixed(3)})">${esc(p.tok)}</span>`).join('');
+    `<span class="tk${seg && p.seg !== seg ? ' dim' : ''}" data-i="${i}" style="background:rgba(var(--heat),${(Math.min(Math.max(val(p), 0) / kmax, 1) * 0.9).toFixed(3)})">${esc(p.tok)}</span>`).join('');
   const ck = cur.checks ? Object.entries(cur.checks).filter(([, v]) => v != null).map(([k, v]) => `${k}: ${v ? 'sí' : 'no'}`).join(' · ') : '';
-  document.getElementById('rinfo').innerHTML = `<span>tokens <b>${cur.n_tokens}</b></span><span>KL media <b>${f(cur.kl_mean)}</b></span>` +
-    `<span>pérdida <b>${f(cur.loss)}</b></span><span>drift <b>${f(cur.drift_kl)}</b></span>` +
-    `<span style="grid-column:1/-1">por segmento: ${Object.entries(cur.kl_by_segment || {}).map(([k, v]) => `${SEGN[k]} ${f(v)}`).join(' · ')}${ck ? ' · ' + ck : ''}</span>`;
+  const parts = Object.entries(cur.loss_parts || {}).map(([k, v]) => `${PARTN[k] || k} <b>${f(v)}</b>`).join(' + ');
+  document.getElementById('rinfo').innerHTML = `<span>tokens <b>${cur.n_tokens}</b></span><span>KL forward <b>${f(cur.kl_mean)}</b></span>` +
+    `<span>KL reverse <b>${f(cur.rkl_mean)}</b></span><span>drift <b>${f(cur.drift_kl)}</b></span>` +
+    `<span style="grid-column:1/-1">pérdida <b>${f(cur.loss)}</b>${parts ? ' = ' + parts : ''}</span>` +
+    `<span style="grid-column:1/-1">KL forward por segmento: ${Object.entries(cur.kl_by_segment || {}).map(([k, v]) => `${SEGN[k]} ${f(v)}`).join(' · ')}</span>` +
+    (cur.rkl_by_segment ? `<span style="grid-column:1/-1">KL reverse por segmento: ${Object.entries(cur.rkl_by_segment).map(([k, v]) => `${SEGN[k]} ${f(v)}`).join(' · ')}</span>` : '') +
+    (ck ? `<span style="grid-column:1/-1">${ck}</span>` : '');
   document.getElementById('stxt').textContent = cur.student_text;
   document.getElementById('dtxt').textContent = cur.demo_text;
   selIdx = null; document.getElementById('pos').innerHTML = '<p class="muted">Elegí un token.</p>';
@@ -220,14 +240,14 @@ function showPos(i) {
   const tbl = (title, top, lp) => `<div><b>${title}</b> <span class="muted">p(token)=${f(Math.exp(lp), 4)} · H=${f(p[title === 'Student' ? 'h_s' : 'h_t'], 2)}</span><table>` +
     top.map(([t, q]) => `<tr class="${t === p.tok ? 'chosen' : ''}"><td>${esc(JSON.stringify(t))}</td><td style="width:45%"><div class="bar" style="width:${q * 100}%"></div></td><td>${f(q, 3)}</td></tr>`).join('') + '</table></div>';
   document.getElementById('pos').innerHTML = `<div class="kv"><span>token <b>${esc(JSON.stringify(p.tok))}</b></span><span>segmento <b>${SEGN[p.seg]}</b></span>` +
-    `<span>KL <b>${f(p.kl, 4)}</b></span><span>KL inversa <b>${f(p.rkl, 4)}</b></span><span>peso <b>${p.w}</b></span>` +
+    `<span>KL forward <b>${f(p.kl, 4)}</b></span><span>KL reverse <b>${f(p.rkl, 4)}</b></span><span>pérdida <b>${f(p.loss, 4)}</b></span><span>peso <b>${p.w}</b></span>` +
     `<span>posición <b>${i}</b></span></div><div class="row">${tbl('Student', p.top_s, p.lp_s)}${tbl('Teacher', p.top_t, p.lp_t)}</div>`;
 }
 document.getElementById('toks').addEventListener('click', e => { const t = e.target.closest('.tk'); if (t) showPos(+t.dataset.i); });
 document.addEventListener('keydown', e => { if (!cur || selIdx == null) return;
   if (e.key === 'ArrowRight' && selIdx < cur.positions.length - 1) showPos(selIdx + 1);
   if (e.key === 'ArrowLeft' && selIdx > 0) showPos(selIdx - 1); });
-recSel.addEventListener('change', showRecord); segSel.addEventListener('change', showRecord);
+recSel.addEventListener('change', showRecord); segSel.addEventListener('change', showRecord); colorBy.addEventListener('change', showRecord);
 if (D.records.length) showRecord(); else document.getElementById('toks').textContent = 'Todavía no hay gradings.';
 </script>
 </div></body></html>

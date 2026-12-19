@@ -27,13 +27,14 @@ SHORT = {"ema_decay": "ema", "learning_rate": "lr", "steps": "s", "lora_r": "r",
 class GridSpec:
     name: str = "auto"
     parallel: int = 1
+    stagger_seconds: float = 60.0
     common: dict = field(default_factory=dict)
     grid: dict = field(default_factory=dict)
 
 
 def load_grid(path: str | Path) -> GridSpec:
     data = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
-    unknown = set(data) - {"name", "parallel", "common", "grid"}
+    unknown = set(data) - {"name", "parallel", "stagger_seconds", "common", "grid"}
     if unknown:
         raise ValueError(f"Claves desconocidas en la grilla: {sorted(unknown)}")
     spec = GridSpec(**data)
@@ -92,20 +93,27 @@ def set_aside_incomplete(run_dir: Path) -> Path | None:
     return target
 
 
-def launch(jobs: list[dict], parallel: int, log_dir: Path, on_finish=None, poll_seconds: float = 5.0) -> list[dict]:
-    """Corre `jobs` ({label, cmd}) de a `parallel` procesos. Cada uno escribe su consola en log_dir/<label>.log."""
+def launch(jobs: list[dict], parallel: int, log_dir: Path, on_finish=None, poll_seconds: float = 5.0,
+           stagger_seconds: float = 0.0) -> list[dict]:
+    """Corre `jobs` ({label, cmd}) de a `parallel` procesos. Cada uno escribe su consola en log_dir/<label>.log.
+
+    Cada proceso va a su ritmo (uno puede estar evaluando mientras otro entrena): apenas termina uno,
+    arranca el siguiente. `stagger_seconds` separa los arranques para que no carguen el modelo todos a
+    la vez (es cuando más RAM usan)."""
     log_dir.mkdir(parents=True, exist_ok=True)
     env = {**os.environ, "PYTORCH_CUDA_ALLOC_CONF": os.environ.get("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True"),
            "PYTHONIOENCODING": "utf-8"}
     pending, running, results = list(jobs), [], []
+    last_start = float("-inf")
     while pending or running:
-        while pending and len(running) < parallel:
+        while pending and len(running) < parallel and time.time() - last_start >= stagger_seconds:
             job = pending.pop(0)
             log = open(log_dir / f"{job['label']}.log", "w", encoding="utf-8")  # noqa: SIM115 - se cierra al terminar
             proc = subprocess.Popen(job["cmd"], stdout=log, stderr=subprocess.STDOUT, env=env)
-            running.append((job, proc, log, time.time()))
+            last_start = time.time()
+            running.append((job, proc, log, last_start))
             print(f"▶ {job['label']} (pid {proc.pid})", flush=True)
-        time.sleep(poll_seconds if running else 0)
+        time.sleep(poll_seconds if running or pending else 0)
         for item in list(running):
             job, proc, log, t0 = item
             code = proc.poll()
@@ -132,7 +140,8 @@ def _eval_row(e: dict) -> dict:
     ex, sb = e.get("exercises") or {}, e.get("sandbox") or {}
     return {
         "step": e.get("step"),
-        "eval_kl": ex.get("kl_mean"), "drift_kl": ex.get("drift_kl"),
+        "eval_kl": ex.get("kl_mean"), "eval_rkl": ex.get("rkl_mean"), "eval_loss": ex.get("loss"),
+        "drift_kl": ex.get("drift_kl"),
         "ex_syntax": ex.get("syntax_ok"), "ex_tool": ex.get("tool_match"),
         "sb_success": _rate(sb, "success"), "sb_retrieval3": _rate(sb, "retrieval_hit_within_3"),
         "sb_retrieval1": _rate(sb, "retrieval_hit_first"), "sb_tool": _rate(sb, "tool_ok"),

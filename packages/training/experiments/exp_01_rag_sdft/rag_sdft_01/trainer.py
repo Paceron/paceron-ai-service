@@ -5,7 +5,8 @@ Un paso:
    prefijo de la conversación (sampling, temperatura 0.7, top-p 0.9).
 2. Esos mismos tokens se puntúan con el student (con gradiente) y con el teacher (sin gradiente),
    que además ve la demostración de DeepSeek para ese ejercicio.
-3. Pérdida: KL(teacher ‖ student) por token, promediada con pesos por segmento.
+3. Pérdida por token según `loss` (por defecto la KL simétrica: mitad forward, mitad reverse),
+   promediada con pesos por segmento. Se registra cuánto aporta cada término.
 4. Paso del optimizador sobre las B del student, y después la EMA del teacher.
 
 Cada grading queda registrado con el top-k de ambos modelos en cada posición (grading_log.py).
@@ -24,7 +25,7 @@ import torch
 from . import grading_log as glog
 from .config import Config
 from .data import encode, student_messages, teacher_messages
-from .losses import forward_kl, log_probs, position_stats, token_weights, weighted_mean
+from .losses import forward_kl, log_probs, loss_terms, position_stats, token_weights, weighted_mean
 from .segments import segment_tokens, token_bytes, token_texts
 
 
@@ -123,9 +124,11 @@ class SDFTTrainer:
         pieces = token_bytes(self.tok, gen_ids.tolist())
         segments = segment_tokens(pieces)
         weights = token_weights(segments, cfg.segment_weights, cfg.num_loss_tokens_to_skip).to(s_lp.device)
-        kl = forward_kl(s_lp, t_lp)
-        loss = weighted_mean(kl, weights)
+        per_pos, parts = loss_terms(s_lp, t_lp, cfg.loss, cfg.loss_mix)
+        loss = weighted_mean(per_pos, weights)
         stats = position_stats(s_lp, t_lp, gen_ids, cfg.log_top_k)
+        stats["loss"] = per_pos.detach().cpu()
+        stats["parts"] = {k: v.detach().cpu() for k, v in parts.items()}
 
         extra: dict = {
             "prompt_tokens": int(prompt_ids.shape[1]), "teacher_prompt_tokens": int(t_ids.shape[1]),
@@ -183,16 +186,30 @@ class SDFTTrainer:
         if self.device.startswith("cuda") and self.step % 10 == 0:
             torch.cuda.empty_cache()
 
-        seg_kl, seg_n = defaultdict(float), Counter()
+        seg_kl, seg_rkl, seg_n = defaultdict(float), defaultdict(float), Counter()
+        seg_part: dict[str, defaultdict] = defaultdict(lambda: defaultdict(float))
         for r in records:
             for s, v in r["kl_by_segment"].items():
-                seg_kl[s] += v * r["tokens_by_segment"][s]
-                seg_n[s] += r["tokens_by_segment"][s]
+                n_s = r["tokens_by_segment"][s]
+                seg_kl[s] += v * n_s
+                seg_rkl[s] += r["rkl_by_segment"][s] * n_s
+                seg_n[s] += n_s
+                for name, by_seg in r["loss_parts_by_segment"].items():
+                    seg_part[name][s] += by_seg[s] * n_s
+        n_tok = max(sum(r["n_tokens"] for r in records), 1)
+        part_names = sorted({k for r in records for k in r["loss_parts"]})
         return {
             "step": self.step,
             "loss": round(sum(losses) / len(losses), 5) if losses else None,
-            "kl_mean": round(sum(r["kl_mean"] * r["n_tokens"] for r in records) / max(sum(r["n_tokens"] for r in records), 1), 5) if records else None,
+            # Lo que aporta cada término a la pérdida (forward/reverse o jsd): suman `loss`.
+            "loss_parts": {k: round(sum(r["loss_parts"][k] or 0 for r in records) / len(records), 5)
+                           for k in part_names} if records else {},
+            "kl_mean": round(sum(r["kl_mean"] * r["n_tokens"] for r in records) / n_tok, 5) if records else None,
+            "rkl_mean": round(sum(r["rkl_mean"] * r["n_tokens"] for r in records) / n_tok, 5) if records else None,
             "kl_by_segment": {s: round(seg_kl[s] / seg_n[s], 5) for s in sorted(seg_n)},
+            "rkl_by_segment": {s: round(seg_rkl[s] / seg_n[s], 5) for s in sorted(seg_n)},
+            "loss_parts_by_segment": {k: {s: round(v / seg_n[s], 5) for s, v in sorted(d.items())}
+                                      for k, d in seg_part.items()},
             "tokens_by_segment": dict(sorted(seg_n.items())),
             "valid": len(losses), "batch": len(batch),
             "exercises": [r["exercise_id"] for r in records],
@@ -241,7 +258,10 @@ class SDFTTrainer:
             vals = [r["checks"][key] for r in rows if r["checks"][key] is not None]
             return round(sum(vals) / len(vals), 4) if vals else None
 
-        return {"n": len(rows), "kl_mean": mean("kl_mean"), "drift_kl": mean("drift_kl"),
+        parts = sorted({k for r in rows for k in r.get("loss_parts", {})})
+        return {"n": len(rows), "kl_mean": mean("kl_mean"), "rkl_mean": mean("rkl_mean"), "loss": mean("loss"),
+                "loss_parts": {k: round(sum(r["loss_parts"][k] or 0 for r in rows) / len(rows), 5) for k in parts},
+                "drift_kl": mean("drift_kl"),
                 "syntax_ok": rate("syntax_ok"), "tool_match": rate("tool_match"),
                 "close_chat_match": rate("close_chat_match")}
 
@@ -299,7 +319,9 @@ def _fmt(x, nd=4):
 
 def print_step(m: dict, total: int) -> None:
     segs = " ".join(f"{s}={v:.3f}" for s, v in m["kl_by_segment"].items())
-    print(f"[paso {m['step']:>4}/{total}] loss={_fmt(m['loss'])} KL={_fmt(m['kl_mean'])} | {segs} | "
+    parts = " ".join(f"{k}={_fmt(v)}" for k, v in m.get("loss_parts", {}).items())
+    print(f"[paso {m['step']:>4}/{total}] loss={_fmt(m['loss'])} ({parts}) KL={_fmt(m['kl_mean'])} "
+          f"KLr={_fmt(m.get('rkl_mean'))} | KL por segmento: {segs} | "
           f"válidos {m['valid']}/{m['batch']} lr={m['lr']:.2e} |g|={_fmt(m['grad_norm'], 3)} "
           f"{m['seconds']}s VRAM={m['vram_max_gb']}GB", flush=True)
 
@@ -308,6 +330,7 @@ def print_eval(s: dict) -> None:
     e = s["exercises"]
     print(f"\n=== Evaluación en el paso {s['step']} ({s['seconds']}s) ===")
     print(f"Ejercicios apartados ({e['n']}): KL(teacher‖student)={_fmt(e['kl_mean'])} "
+          f"KL(student‖teacher)={_fmt(e.get('rkl_mean'))} "
           f"drift KL(base‖student)={_fmt(e['drift_kl'])} sintaxis={e['syntax_ok']} herramienta={e['tool_match']} "
           f"close_chat={e['close_chat_match']}")
     if "sandbox" in s:

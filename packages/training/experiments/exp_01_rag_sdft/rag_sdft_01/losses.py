@@ -1,11 +1,21 @@
 """Pérdida SDFT y estadísticas por posición.
 
-Pérdida: KL forward por token, KL(teacher ‖ student), sobre los MISMOS tokens que generó el student
-(on-policy, estilo GKD, igual que exp-01). Se promedia con pesos por token: así se puede enmascarar
-o pesar distinto el thinking, el nombre de la herramienta, los argumentos, etc.
+La pérdida se calcula por token sobre los MISMOS tokens que generó el student (on-policy, estilo GKD)
+y se promedia con pesos por token: así se puede enmascarar o pesar distinto el thinking, el nombre
+de la herramienta, los argumentos, etc. Qué divergencia se usa lo elige `loss` en la config:
+
+- forward: KL(teacher ‖ student), la del exp-01. Cubre: castiga no decir lo que el teacher diría.
+- reverse: KL(student ‖ teacher). Verifica: castiga decir lo que el teacher no diría.
+- mixed:   (1 − loss_mix) · forward + loss_mix · reverse. Con loss_mix = 0.5 es la KL simétrica
+           (la de Jeffreys dividida por 2, así la escala queda como la de una sola KL).
+- jsd:     Jensen-Shannon generalizada de GKD con β = loss_mix. Acotada (≤ ln 2): más estable.
+
+En las dos, loss_mix va de 0 (se porta como la forward: cubre) a 1 (como la reverse: elige).
 """
 
 from __future__ import annotations
+
+import math
 
 import torch
 import torch.nn.functional as F
@@ -21,8 +31,41 @@ def forward_kl(student_lp: torch.Tensor, teacher_lp: torch.Tensor) -> torch.Tens
 
 
 def reverse_kl(student_lp: torch.Tensor, teacher_lp: torch.Tensor) -> torch.Tensor:
-    """KL(student ‖ teacher) por posición: solo para registro (no entra en la pérdida)."""
+    """KL(student ‖ teacher) por posición. Siempre se registra; entra en la pérdida con reverse o mixed."""
     return (student_lp.exp() * (student_lp - teacher_lp)).sum(-1)
+
+
+def jsd(student_lp: torch.Tensor, teacher_lp: torch.Tensor, beta: float) -> torch.Tensor:
+    """JSD generalizada (GKD): β·KL(teacher ‖ M) + (1−β)·KL(student ‖ M), con M = β·teacher + (1−β)·student."""
+    if not 0.0 < beta < 1.0:
+        raise ValueError("jsd necesita 0 < beta < 1")
+    log_m = torch.logaddexp(teacher_lp + math.log(beta), student_lp + math.log(1 - beta))
+    to_m_t = (teacher_lp.exp() * (teacher_lp - log_m)).sum(-1)
+    to_m_s = (student_lp.exp() * (student_lp - log_m)).sum(-1)
+    return beta * to_m_t + (1 - beta) * to_m_s
+
+
+LOSSES = ("forward", "reverse", "mixed", "jsd")
+
+
+def loss_terms(student_lp: torch.Tensor, teacher_lp: torch.Tensor, kind: str,
+               mix: float) -> tuple[torch.Tensor, dict[str, torch.Tensor]]:
+    """Pérdida por posición (n,) y cuánto aporta cada término a esa pérdida (cada uno (n,)).
+    Los aportes suman la pérdida: en `mixed`, forward = (1−mix)·KL_f y reverse = mix·KL_r."""
+    if kind == "forward":
+        f = forward_kl(student_lp, teacher_lp)
+        return f, {"forward": f}
+    if kind == "reverse":
+        r = reverse_kl(student_lp, teacher_lp)
+        return r, {"reverse": r}
+    if kind == "mixed":
+        f = (1 - mix) * forward_kl(student_lp, teacher_lp)
+        r = mix * reverse_kl(student_lp, teacher_lp)
+        return f + r, {"forward": f, "reverse": r}
+    if kind == "jsd":
+        j = jsd(student_lp, teacher_lp, mix)
+        return j, {"jsd": j}
+    raise ValueError(f"loss desconocida {kind!r}: usá una de {LOSSES}")
 
 
 def entropy(lp: torch.Tensor) -> torch.Tensor:

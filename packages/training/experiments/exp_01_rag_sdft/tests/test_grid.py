@@ -97,3 +97,13 @@ def test_summary_and_report(tmp_path):
     assert s["runs"][0]["params"] == {"ema_decay": 0.9, "learning_rate": 1e-4}
     html = build_grid_report(g).read_text(encoding="utf-8")
     assert "ema0.9-lr0.0002" in html
+
+
+def test_launch_staggers_starts(tmp_path):
+    import time
+
+    ok = [sys.executable, "-c", "pass"]
+    t0 = time.time()
+    launch([{"label": "a", "cmd": ok}, {"label": "b", "cmd": ok}], parallel=2, log_dir=tmp_path,
+           poll_seconds=0.05, stagger_seconds=0.6)
+    assert time.time() - t0 >= 0.6

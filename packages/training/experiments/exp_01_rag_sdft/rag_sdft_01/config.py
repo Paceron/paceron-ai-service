@@ -49,6 +49,11 @@ class Config:
     learning_rate: float = 2e-4
     warmup_steps: int = 6
     ema_decay: float = 0.997
+    # Divergencia de la pérdida (ver losses.py): forward | reverse | mixed | jsd.
+    # loss_mix: 0 = como la forward (cubre), 1 = como la reverse (elige). mixed con 0.5 es la KL
+    # simétrica; en jsd es el β de GKD.
+    loss: str = "mixed"
+    loss_mix: float = 0.5
     loss_temperature: float = 1.0
     max_grad_norm: float = 1.0
     # Topes de generación y contexto: los MISMOS que el RagAgent en producción (Settings de
@@ -132,6 +137,10 @@ def load_config(path: str | Path | None = None, overrides: list[str] | None = No
         settings = Settings.from_env()
         cfg.max_new_tokens = cfg.max_new_tokens or settings.max_output_tokens
         cfg.max_model_len = cfg.max_model_len or settings.max_model_len
+    if cfg.loss not in ("forward", "reverse", "mixed", "jsd"):
+        raise ValueError("loss debe ser forward, reverse, mixed o jsd")
+    if not 0.0 <= cfg.loss_mix <= 1.0 or (cfg.loss == "jsd" and cfg.loss_mix in (0.0, 1.0)):
+        raise ValueError("loss_mix va de 0 a 1 (en jsd, sin incluir los extremos)")
     if cfg.demo_placement not in ("extra_user", "system"):
         raise ValueError("demo_placement debe ser extra_user o system")
     return cfg

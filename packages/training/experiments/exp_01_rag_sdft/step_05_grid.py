@@ -91,7 +91,8 @@ def main() -> None:
              "cmd": [sys.executable, train_script, "--config", str(args.config),
                      *[a for o in args.overrides + it["overrides"] for a in ("--set", o)]]}
             for it in items]
-    results = launch(jobs, parallel, grid_dir / "logs", on_finish=lambda _: build_grid_report(grid_dir))
+    results = launch(jobs, parallel, grid_dir / "logs", on_finish=lambda _: build_grid_report(grid_dir),
+                     stagger_seconds=float(spec.stagger_seconds) if parallel > 1 else 0.0)
     report = build_grid_report(grid_dir)
     failed = [r["label"] for r in results if r["returncode"] != 0]
     print(f"\nListo. Comparación: {report}")

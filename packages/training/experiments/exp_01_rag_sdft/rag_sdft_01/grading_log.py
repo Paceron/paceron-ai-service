@@ -8,8 +8,10 @@ Archivos de una corrida (todos en la carpeta de la corrida):
 
 Registro de grading (una línea):
 {"kind", "step", "exercise_id", "demo_tool", "student_text", "demo_text", "n_tokens",
- "kl_mean", "loss" (KL pesada), "kl_by_segment": {...}, "drift_kl" (solo eval: KL(base ‖ student)),
- "positions": [{"tok", "id", "seg", "w", "kl", "rkl", "lp_s", "lp_t", "h_s", "h_t",
+ "kl_mean", "rkl_mean", "loss" (pérdida pesada), "loss_parts": {"forward", "reverse"} o {"jsd"}
+ (lo que aporta cada término; suman "loss"), "kl_by_segment", "rkl_by_segment",
+ "loss_parts_by_segment": {término: {segmento: media}}, "drift_kl" (solo eval: KL(base ‖ student)),
+ "positions": [{"tok", "id", "seg", "w", "kl", "rkl", "loss", "lp_s", "lp_t", "h_s", "h_t",
                 "top_s": [[tok, p], ...], "top_t": [[tok, p], ...]}]}
 Cada archivo .gz es una secuencia de miembros gzip (uno por registro): si la corrida se corta,
 lo escrito hasta ahí se puede leer.
@@ -49,26 +51,46 @@ def build_record(*, kind: str, step: int, exercise: dict, student_text: str, gen
     n = len(gen_ids)
     positions = []
     by_seg: dict[str, list[float]] = defaultdict(list)
+    rby_seg: dict[str, list[float]] = defaultdict(list)
+    loss_pos = stats.get("loss", stats["kl"])  # sin `loss` (registros viejos): la pérdida era la KL forward
+    parts = stats.get("parts") or {"forward": stats["kl"]}
     for i in range(n):
         kl = float(stats["kl"][i])
         by_seg[segments[i]].append(kl)
+        rby_seg[segments[i]].append(float(stats["rkl"][i]))
         positions.append({
             "tok": tokens[i], "id": int(gen_ids[i]), "seg": segments[i], "w": _r(weights[i], 3),
-            "kl": _r(kl), "rkl": _r(stats["rkl"][i]),
+            "kl": _r(kl), "rkl": _r(stats["rkl"][i]), "loss": _r(loss_pos[i]),
             "lp_s": _r(stats["lp_s"][i]), "lp_t": _r(stats["lp_t"][i]),
             "h_s": _r(stats["h_s"][i], 4), "h_t": _r(stats["h_t"][i], 4),
             "top_s": [[text_of(int(t)), _r(p, 4)] for t, p in zip(stats["top_s_ids"][i], stats["top_s_p"][i])],
             "top_t": [[text_of(int(t)), _r(p, 4)] for t, p in zip(stats["top_t_ids"][i], stats["top_t_p"][i])],
         })
     kls = [p["kl"] for p in positions]
+    rkls = [p["rkl"] for p in positions]
     wsum = sum(weights)
+
+    def wmean(values) -> float | None:
+        return _r(sum(float(v) * w for v, w in zip(values, weights)) / wsum) if wsum > 0 else None
+
+    part_by_seg: dict[str, dict[str, float]] = {}
+    for name, vals in parts.items():
+        acc: dict[str, list[float]] = defaultdict(list)
+        for i in range(n):
+            acc[segments[i]].append(float(vals[i]))
+        part_by_seg[name] = {s: _r(sum(v) / len(v)) for s, v in sorted(acc.items())}
     record = {
         "kind": kind, "step": step, "exercise_id": exercise["id"],
         "demo_tool": exercise.get("meta", {}).get("tool"),
         "student_text": student_text, "demo_text": exercise["demo"]["content"], "n_tokens": n,
         "kl_mean": _r(sum(kls) / n) if n else None,
-        "loss": _r(sum(k * w for k, w in zip(kls, weights)) / wsum) if wsum > 0 else None,
+        "rkl_mean": _r(sum(rkls) / n) if n else None,
+        # Pérdida pesada y lo que aporta cada término (suman la pérdida): forward/reverse o jsd.
+        "loss": wmean(loss_pos),
+        "loss_parts": {name: wmean(vals) for name, vals in parts.items()},
         "kl_by_segment": {s: _r(sum(v) / len(v)) for s, v in sorted(by_seg.items())},
+        "rkl_by_segment": {s: _r(sum(v) / len(v)) for s, v in sorted(rby_seg.items())},
+        "loss_parts_by_segment": part_by_seg,
         "tokens_by_segment": {s: len(v) for s, v in sorted(by_seg.items())},
         "positions": positions,
     }
