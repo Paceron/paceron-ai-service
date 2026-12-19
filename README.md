@@ -15,7 +15,9 @@ uv sync --all-packages
 uv run pytest
 ```
 
-Cómo levantar el servicio en Ubuntu (RunPod) o Windows: ver `runbook/`.
+Entrenar en RunPod (todo en `/workspace`) y mirar el entrenamiento desde la PC con el monitor:
+ver [`runbook/runpod-entrenamiento.md`](runbook/runpod-entrenamiento.md). La página del monitor está en
+[`apps/training-monitor/`](apps/training-monitor/).
 
 ### Corpus del RAG
 

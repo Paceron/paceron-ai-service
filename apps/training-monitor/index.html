@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Monitor de entrenamiento · Paceron</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">Monitor de entrenamiento <span class="muted">· exp_01_rag_sdft</span></div>
+  <form id="connect" class="connect" autocomplete="off">
+    <label>API <input id="api-url" value="http://127.0.0.1:8200" spellcheck="false"></label>
+    <label>Token <input id="api-token" type="password" placeholder="el que imprime step_07_monitor.py" spellcheck="false"></label>
+    <button id="btn-connect" type="submit">Conectar</button>
+    <button id="btn-disconnect" type="button" hidden>Desconectar</button>
+  </form>
+  <div id="conn-state" class="pill off">sin conexión</div>
+  <div id="gpu" class="muted small"></div>
+</header>
+
+<div id="hint" class="hint">
+  <p><b>Para conectarte:</b> en el pod corré <code>step_07_monitor.py</code>, abrí el túnel en la PC con
+  <code>ssh -N -L 8200:127.0.0.1:8200 root@&lt;IP&gt; -p &lt;PUERTO&gt; -i &lt;clave&gt;</code> y pegá el token.
+  El token queda solo en esta pestaña: al cerrarla se borra. Ver <code>runbook/runpod-entrenamiento.md</code>.</p>
+</div>
+
+<main id="app" hidden>
+  <aside class="side">
+    <div class="side-head">
+      <h2>Corridas</h2>
+      <button id="btn-new" type="button" class="small-btn">+ Lanzar</button>
+    </div>
+    <div id="runs" class="runs"></div>
+  </aside>
+
+  <section id="view-run" class="content" hidden>
+    <div class="run-head">
+      <div>
+        <h1 id="run-name"></h1>
+        <div id="run-sub" class="muted"></div>
+      </div>
+      <div class="actions">
+        <button id="btn-report" type="button">Explorador de tokens</button>
+        <button id="btn-download" type="button">Descargar JSON</button>
+        <button id="btn-log" type="button">Ver log</button>
+      </div>
+    </div>
+    <div class="progress-card card">
+      <div class="bar"><div id="run-bar" class="bar-fill"></div></div>
+      <div id="run-progress" class="progress-text"></div>
+    </div>
+    <div id="download-state" class="muted small"></div>
+
+    <div class="grid2">
+      <div class="card">
+        <h3>Cuánto aporta cada término a la pérdida</h3>
+        <p class="muted small">Cada barra es un paso: abajo el aporte de la KL forward, arriba el de la reverse; la suma es la pérdida. Los rombos son la pérdida en los ejercicios apartados.</p>
+        <div id="ch-parts" class="chart"></div>
+      </div>
+      <div class="card">
+        <h3>KL forward y KL reverse</h3>
+        <p class="muted small">Promedio por token en los textos de cada paso. Forward = KL(teacher‖student): castiga lo que el teacher dice y el student no. Reverse = KL(student‖teacher): castiga lo que el student dice y el teacher no.</p>
+        <div id="ch-kl" class="chart"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h3>Por segmento del mensaje</h3>
+        <label class="small">Paso <select id="seg-step"></select></label>
+      </div>
+      <p class="muted small">Dónde está el desacuerdo dentro del mensaje: thinking, nombre de la herramienta, argumentos, sintaxis del tool call y el resto.</p>
+      <div id="ch-seg" class="chart"></div>
+    </div>
+
+    <div class="card">
+      <h3>Evaluaciones</h3>
+      <div class="table-wrap"><table id="tb-evals"></table></div>
+    </div>
+
+    <div class="grid2">
+      <details class="card">
+        <summary>Configuración de la corrida</summary>
+        <div class="table-wrap"><table id="tb-config"></table></div>
+      </details>
+      <details class="card" id="log-box">
+        <summary>Log</summary>
+        <div id="log-path" class="muted small"></div>
+        <pre id="log"></pre>
+      </details>
+    </div>
+  </section>
+
+  <section id="view-grid" class="content" hidden>
+    <div class="run-head">
+      <div><h1 id="grid-name"></h1><div id="grid-sub" class="muted"></div></div>
+      <div class="actions"><button id="btn-grid-report" type="button">Comparación de la grilla</button></div>
+    </div>
+    <div id="grid-runs" class="card"></div>
+  </section>
+
+  <section id="view-launch" class="content" hidden>
+    <h1>Lanzar</h1>
+    <div class="tabs">
+      <button type="button" class="tab on" data-tab="single">Una corrida</button>
+      <button type="button" class="tab" data-tab="grid">Grilla</button>
+    </div>
+    <form id="form-single" class="card form">
+      <label class="wide">Nombre de la corrida <input name="run_name" required pattern="[A-Za-z0-9][A-Za-z0-9._\-]{0,79}" placeholder="s16-r16-ema0.99-lr1e-4"></label>
+      <div id="fields-main" class="fields"></div>
+      <details><summary>Más hiperparámetros</summary><div id="fields-more" class="fields"></div></details>
+      <div class="form-foot"><button type="submit">Lanzar corrida</button><span id="single-msg" class="msg"></span></div>
+    </form>
+    <form id="form-grid" class="card form" hidden>
+      <label class="wide">Nombre de la grilla <input name="name" required pattern="[A-Za-z0-9][A-Za-z0-9._\-]{0,79}" placeholder="grid-ema-lr"></label>
+      <div class="fields">
+        <label>A la vez en la GPU <input name="parallel" type="number" min="1" value="1"></label>
+        <label>Segundos entre arranques <input name="stagger_seconds" type="number" min="0" value="60"></label>
+      </div>
+      <p class="muted small">Valores a combinar: uno por línea, <code>clave: valor1, valor2, …</code>. Se prueban todas las combinaciones.</p>
+      <textarea name="grid" rows="4" spellcheck="false">ema_decay: 0.957, 0.99, 0.997
+learning_rate: 1e-5, 1e-4, 2e-4</textarea>
+      <p class="muted small">Fijos para todas: uno por línea, <code>clave: valor</code>.</p>
+      <textarea name="common" rows="3" spellcheck="false">steps: 32
+eval_every: 16
+embedder_device: cpu</textarea>
+      <div class="form-foot"><button type="submit">Lanzar grilla</button><span id="grid-msg" class="msg"></span></div>
+    </form>
+  </section>
+</main>
+
+<div id="tooltip" class="tooltip" hidden></div>
+<script src="charts.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

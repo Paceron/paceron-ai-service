@@ -1,0 +1,410 @@
+// Monitor de entrenamiento: habla con la API del pod (step_07_monitor.py) a través del túnel SSH.
+// El token vive solo en sessionStorage de esta pestaña: no se escribe en ningún archivo.
+"use strict";
+
+const $ = (s) => document.querySelector(s);
+const S = { base: "", token: "", runs: [], sel: null, detail: null, abort: null, gpuTimer: null, config: null, segStep: null };
+const MAIN_FIELDS = ["steps", "lora_r", "ema_decay", "learning_rate", "loss", "loss_mix", "queries_per_batch",
+  "warmup_steps", "eval_every", "report_every", "seed"];
+const CHOICES = { loss: ["mixed", "forward", "reverse", "jsd"], demo_placement: ["extra_user", "system"], dtype: ["bfloat16", "float16", "float32"] };
+const fmt = Charts.fmt;
+const pct = (r) => (r == null ? "—" : `${Math.round(100 * r)}%`);
+const enc = (name) => name.split("/").map(encodeURIComponent).join("/");
+
+function fmtTime(s) {
+  if (s == null) return "?";
+  s = Math.round(s);
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+  return h ? `${h}h${String(m).padStart(2, "0")}m` : `${m}m${String(sec).padStart(2, "0")}s`;
+}
+
+// -- conexión -------------------------------------------------------------------------------
+async function api(path, opts = {}) {
+  const r = await fetch(S.base + path, { ...opts, headers: { Authorization: `Bearer ${S.token}`, ...(opts.headers || {}) } });
+  if (!r.ok) {
+    let msg = `${r.status}`;
+    try { msg = (await r.json()).detail || msg; } catch { /* sin cuerpo JSON */ }
+    if (typeof msg !== "string") msg = JSON.stringify(msg);
+    throw new Error(msg);
+  }
+  return r;
+}
+
+function setConn(state, text) {
+  const p = $("#conn-state");
+  p.className = `pill ${state}`;
+  p.textContent = text;
+}
+
+async function connect(e) {
+  e && e.preventDefault();
+  S.base = $("#api-url").value.trim().replace(/\/+$/, "");
+  S.token = $("#api-token").value.trim();
+  if (!S.token) { setConn("err", "falta el token"); return; }
+  setConn("off", "conectando…");
+  try {
+    await fetch(S.base + "/api/health");
+  } catch {
+    setConn("err", "no responde: ¿está abierto el túnel?");
+    return;
+  }
+  try {
+    S.runs = await (await api("/api/runs")).json();
+  } catch (err) {
+    setConn("err", err.message === "Token inválido" ? "token inválido" : err.message);
+    return;
+  }
+  sessionStorage.setItem("monitor.url", S.base);
+  sessionStorage.setItem("monitor.token", S.token);
+  $("#hint").hidden = true;
+  $("#app").hidden = false;
+  $("#btn-connect").hidden = true;
+  $("#btn-disconnect").hidden = false;
+  setConn("on", "conectado");
+  renderRuns();
+  if (!S.sel && S.runs.length) select(S.runs[0].kind === "grid" ? { kind: "grid", name: S.runs[0].name } : { kind: "run", name: S.runs[0].name });
+  else startStream();
+  pollGpu();
+}
+
+function disconnect() {
+  if (S.abort) S.abort.abort();
+  clearTimeout(S.gpuTimer);
+  sessionStorage.removeItem("monitor.token");
+  S.token = ""; $("#api-token").value = "";
+  $("#app").hidden = true; $("#hint").hidden = false;
+  $("#btn-connect").hidden = false; $("#btn-disconnect").hidden = true;
+  setConn("off", "sin conexión");
+}
+
+async function pollGpu() {
+  clearTimeout(S.gpuTimer);
+  try {
+    const { gpus } = await (await api("/api/gpu")).json();
+    $("#gpu").textContent = gpus ? gpus.map((g) => `${g.name} · ${g.util}% · ${(g.mem_used_mb / 1024).toFixed(1)}/${(g.mem_total_mb / 1024).toFixed(0)} GB`).join(" | ") : "sin GPU visible";
+  } catch { $("#gpu").textContent = ""; }
+  S.gpuTimer = setTimeout(pollGpu, 10000);
+}
+
+// SSE por fetch (EventSource no deja mandar el header Authorization).
+async function startStream() {
+  if (S.abort) S.abort.abort();
+  const ctrl = new AbortController();
+  S.abort = ctrl;
+  const q = S.sel && S.sel.kind === "run" ? `?run=${encodeURIComponent(S.sel.name)}` : "";
+  try {
+    const r = await api(`/api/stream${q}`, { signal: ctrl.signal });
+    setConn("on", "en vivo");
+    const reader = r.body.getReader();
+    const dec = new TextDecoder();
+    let buf = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf("\n\n")) >= 0) {
+        const chunk = buf.slice(0, i); buf = buf.slice(i + 2);
+        let ev = "message", data = "";
+        for (const line of chunk.split("\n")) {
+          if (line.startsWith("event: ")) ev = line.slice(7);
+          else if (line.startsWith("data: ")) data += line.slice(6);
+        }
+        if (!data) continue;
+        const obj = JSON.parse(data);
+        if (ev === "runs") { S.runs = obj; renderRuns(); if (S.sel && S.sel.kind === "grid") renderGrid(); }
+        if (ev === "run" && S.sel && obj.name === S.sel.name) { S.detail = obj; renderRun(); }
+      }
+    }
+  } catch (err) {
+    if (ctrl.signal.aborted) return;
+    setConn("err", `se cortó: ${err.message}. Reintento…`);
+  }
+  if (!ctrl.signal.aborted) setTimeout(() => { if (S.abort === ctrl && S.token) startStream(); }, 3000);
+}
+
+// -- lista de corridas ------------------------------------------------------------------------
+function statusLine(st) {
+  if (!st) return "en cola";
+  const done = st.phase === "terminada";
+  const p = st.fraction == null ? "" : ` · ${Math.round(100 * st.fraction)}%`;
+  return `${st.phase}${p} · paso ${st.step}/${st.steps}${done ? "" : st.eta_s != null ? ` · faltan ~${fmtTime(st.eta_s)}` : ""}`;
+}
+
+function miniBar(st) {
+  const f = st && st.fraction != null ? st.fraction : 0;
+  return `<div class="mini-bar ${st && st.phase === "terminada" ? "done" : ""}"><div style="width:${(100 * f).toFixed(1)}%"></div></div>`;
+}
+
+function runItem(r, short) {
+  const sel = S.sel && S.sel.kind === "run" && S.sel.name === r.name ? "sel" : "";
+  const name = short ? r.name.split("/").pop() : r.name;
+  if (r.queued) return `<div class="run-item" title="todavía no arrancó"><div class="name">${name}</div><div class="meta">en cola</div>${miniBar(null)}</div>`;
+  return `<div class="run-item ${sel}" data-run="${r.name}"><div class="name">${name}</div><div class="meta">${statusLine(r.status)}</div>${miniBar(r.status)}</div>`;
+}
+
+function renderRuns() {
+  const box = $("#runs");
+  if (!S.runs.length) { box.innerHTML = `<div class="empty">No hay corridas todavía.</div>`; return; }
+  box.innerHTML = S.runs.map((x) => {
+    if (x.kind !== "grid") return runItem(x);
+    const done = x.runs.filter((r) => r.status && r.status.phase === "terminada").length;
+    const sel = S.sel && S.sel.kind === "grid" && S.sel.name === x.name ? "sel" : "";
+    return `<div class="grid-item"><div class="run-item ${sel}" data-grid="${x.name}"><div class="name">▦ ${x.name}</div>` +
+      `<div class="meta">grilla · ${done}/${x.runs.length} terminadas</div></div>` +
+      `<div class="children">${x.runs.map((r) => runItem(r, true)).join("")}</div></div>`;
+  }).join("");
+  box.querySelectorAll("[data-run]").forEach((n) => n.addEventListener("click", () => select({ kind: "run", name: n.dataset.run })));
+  box.querySelectorAll("[data-grid]").forEach((n) => n.addEventListener("click", () => select({ kind: "grid", name: n.dataset.grid })));
+}
+
+function show(view) {
+  for (const v of ["#view-run", "#view-grid", "#view-launch"]) $(v).hidden = v !== view;
+}
+
+function select(sel) {
+  S.sel = sel; S.detail = null; S.segStep = null;
+  renderRuns();
+  if (sel.kind === "run") {
+    show("#view-run");
+    $("#run-name").textContent = sel.name;
+    $("#run-sub").textContent = "cargando…";
+    $("#log").textContent = ""; $("#log-path").textContent = "";
+    $("#download-state").textContent = "";
+  } else {
+    show("#view-grid");
+    renderGrid();
+  }
+  startStream();
+}
+
+// -- una corrida ------------------------------------------------------------------------------
+function renderRun() {
+  const d = S.detail;
+  if (!d) return;
+  const st = d.status || {};
+  const c = d.config;
+  $("#run-name").textContent = d.name;
+  $("#run-sub").textContent = `ema ${c.ema_decay} · lr ${c.learning_rate} · r ${c.lora_r} · ${c.loss}${c.loss === "mixed" || c.loss === "jsd" ? ` (${c.loss_mix})` : ""} · ${c.steps} pasos · ${c.queries_per_batch} ejercicios por paso`;
+  const fill = $("#run-bar");
+  fill.style.width = `${(100 * (st.fraction || 0)).toFixed(1)}%`;
+  fill.classList.toggle("done", st.phase === "terminada");
+  $("#run-progress").innerHTML = [
+    `<span><b>${st.fraction == null ? "?" : Math.round(100 * st.fraction)}%</b> · ${st.detail || st.phase || ""}</span>`,
+    `<span>paso <b>${st.step}/${st.steps}</b></span>`,
+    st.evals_total !== "?" ? `<span>evaluaciones <b>${st.evals_done}/${st.evals_total}</b></span>` : "",
+    st.elapsed_s != null ? `<span>lleva <b>${fmtTime(st.elapsed_s)}</b></span>` : "",
+    `<span>${st.phase === "terminada" ? "<b>terminada</b>" : `faltan <b>~${fmtTime(st.eta_s)}</b>`}</span>`,
+    st.sec_per_step ? `<span><b>${st.sec_per_step}</b> s/paso</span>` : "",
+    st.sec_per_eval ? `<span><b>${fmtTime(st.sec_per_eval)}</b> por evaluación</span>` : "",
+  ].join("");
+  $("#btn-report").disabled = !d.has_report;
+
+  Charts.stackedParts($("#ch-parts"), d.steps, d.evals);
+  Charts.klLines($("#ch-kl"), d.steps, d.evals);
+  const sel = $("#seg-step");
+  const prev = S.segStep;
+  sel.innerHTML = d.steps.map((s) => `<option value="${s.step}">${s.step}</option>`).join("");
+  const last = d.steps.length ? d.steps[d.steps.length - 1].step : null;
+  S.segStep = prev != null && d.steps.some((s) => s.step === prev) ? prev : last;
+  if (S.segStep != null) sel.value = S.segStep;
+  Charts.segments($("#ch-seg"), d.steps.find((s) => s.step === S.segStep));
+  renderEvals(d.evals);
+  $("#tb-config").innerHTML = Object.entries(c).map(([k, v]) => `<tr><td>${k}</td><td>${typeof v === "object" ? JSON.stringify(v) : v}</td></tr>`).join("");
+  if ($("#log-box").open) loadLog();
+}
+
+function renderEvals(evals) {
+  const t = $("#tb-evals");
+  if (!evals.length) { t.innerHTML = `<tr><td class="muted">Todavía no hay evaluaciones.</td></tr>`; return; }
+  const rate = (o) => (o && o.n ? `${o.ok}/${o.n}` : "—");
+  t.innerHTML = `<tr><th>Paso</th><th>KL forward</th><th>KL reverse</th><th>pérdida</th><th>aporte fwd / rev</th><th>drift</th><th>sintaxis</th><th>herramienta</th><th>sandbox éxito</th><th>sección ≤3</th><th>sintaxis sandbox</th><th>duración</th></tr>` +
+    evals.map((e) => {
+      const x = e.exercises || {}, sb = e.sandbox || {}, lp = x.loss_parts || {};
+      return `<tr><td>${e.step}</td><td>${fmt(x.kl_mean, 4)}</td><td>${fmt(x.rkl_mean, 4)}</td><td>${fmt(x.loss, 4)}</td>` +
+        `<td>${fmt(lp.forward, 3)} / ${fmt(lp.reverse, 3)}</td><td>${fmt(x.drift_kl, 4)}</td><td>${pct(x.syntax_ok)}</td><td>${pct(x.tool_match)}</td>` +
+        `<td>${rate(sb.success)}</td><td>${rate(sb.retrieval_hit_within_3)}</td><td>${rate(sb.syntax_ok)}</td><td>${fmtTime(e.seconds)}</td></tr>`;
+    }).join("");
+}
+
+async function loadLog() {
+  if (!S.sel || S.sel.kind !== "run") return;
+  try {
+    const { path, lines } = await (await api(`/api/runs/${enc(S.sel.name)}/log?lines=300`)).json();
+    $("#log-path").textContent = path || "Esta corrida no se lanzó desde el monitor: su log está donde se la lanzó.";
+    const pre = $("#log");
+    const atEnd = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 20;
+    pre.textContent = lines.join("\n");
+    if (atEnd) pre.scrollTop = pre.scrollHeight;
+  } catch (err) { $("#log-path").textContent = err.message; }
+}
+
+async function openHtml(path) {
+  const w = window.open("", "_blank");  // se abre ya, si no el navegador lo bloquea por venir de un await
+  try {
+    const blob = await (await api(path)).blob();
+    const url = URL.createObjectURL(new Blob([blob], { type: "text/html" }));
+    if (w) w.location = url; else window.location = url;
+  } catch (err) { if (w) w.close(); alert(err.message); }
+}
+
+async function download() {
+  if (!S.sel) return;
+  const name = S.sel.name;
+  const state = $("#download-state");
+  state.textContent = "preparando…";
+  try {
+    const r = await api(`/api/runs/${enc(name)}/download`);
+    const reader = r.body.getReader();
+    const chunks = []; let n = 0;
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      chunks.push(value); n += value.length;
+      state.textContent = `descargando… ${(n / 1e6).toFixed(1)} MB`;
+    }
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob(chunks, { type: "application/json" }));
+    a.download = name.replace("/", "__") + ".json";
+    a.click();
+    state.textContent = `listo: ${(n / 1e6).toFixed(1)} MB`;
+  } catch (err) { state.textContent = `no se pudo: ${err.message}`; }
+}
+
+// -- grilla -----------------------------------------------------------------------------------
+function renderGrid() {
+  const g = S.runs.find((x) => x.kind === "grid" && x.name === S.sel.name);
+  if (!g) return;
+  $("#grid-name").textContent = g.name;
+  $("#grid-sub").textContent = `${Object.entries(g.grid || {}).map(([k, v]) => `${k}: ${v.join(", ")}`).join(" · ")} · de a ${g.parallel}`;
+  $("#btn-grid-report").disabled = !g.has_report;
+  const rows = g.runs.map((r) => {
+    const st = r.status;
+    const f = st && st.fraction != null ? st.fraction : 0;
+    return `<tr data-run="${r.queued ? "" : r.name}" style="cursor:${r.queued ? "default" : "pointer"}"><td>${r.name.split("/").pop()}</td>` +
+      `<td style="min-width:160px"><div class="mini-bar ${st && st.phase === "terminada" ? "done" : ""}"><div style="width:${(100 * f).toFixed(1)}%"></div></div></td>` +
+      `<td>${r.queued ? "en cola" : st.detail || st.phase}</td><td>${r.queued ? "" : `${st.step}/${st.steps}`}</td>` +
+      `<td>${r.queued ? "" : fmtTime(st.elapsed_s)}</td><td>${r.queued || st.phase === "terminada" ? "" : `~${fmtTime(st.eta_s)}`}</td><td>${st && st.sec_per_step ? st.sec_per_step : ""}</td></tr>`;
+  }).join("");
+  $("#grid-runs").innerHTML = `<div class="table-wrap"><table><tr><th>Corrida</th><th>Avance</th><th>Fase</th><th>Paso</th><th>Lleva</th><th>Falta</th><th>s/paso</th></tr>${rows}</table></div>`;
+  $("#grid-runs").querySelectorAll("tr[data-run]").forEach((tr) => {
+    if (tr.dataset.run) tr.addEventListener("click", () => select({ kind: "run", name: tr.dataset.run }));
+  });
+}
+
+// -- lanzar -----------------------------------------------------------------------------------
+async function openLaunch() {
+  S.sel = null; renderRuns(); show("#view-launch"); startStream();
+  if (!S.config) {
+    try { S.config = await (await api("/api/config")).json(); } catch (err) { $("#single-msg").textContent = err.message; return; }
+    buildFields();
+  }
+}
+
+function fieldHtml(key, v) {
+  if (typeof v === "boolean") return `<label><span>${key}</span><select name="${key}"><option value="true" ${v ? "selected" : ""}>true</option><option value="false" ${v ? "" : "selected"}>false</option></select></label>`;
+  if (CHOICES[key]) return `<label><span>${key}</span><select name="${key}">${CHOICES[key].map((c) => `<option ${c === v ? "selected" : ""}>${c}</option>`).join("")}</select></label>`;
+  if (typeof v === "number") return `<label><span>${key}</span><input name="${key}" value="${v}" inputmode="decimal"></label>`;
+  if (v === null) return `<label><span>${key}</span><input name="${key}" value="" placeholder="null = como el agente"></label>`;
+  if (typeof v === "object") return `<label><span>${key}</span><input name="${key}" value='${JSON.stringify(v)}' data-json="1" spellcheck="false"></label>`;
+  return `<label><span>${key}</span><input name="${key}" value="${v}" spellcheck="false"></label>`;
+}
+
+function buildFields() {
+  const d = S.config.defaults;
+  $("#fields-main").innerHTML = MAIN_FIELDS.filter((k) => k in d).map((k) => fieldHtml(k, d[k])).join("");
+  $("#fields-more").innerHTML = S.config.editable.filter((k) => !MAIN_FIELDS.includes(k)).map((k) => fieldHtml(k, d[k])).join("");
+}
+
+function parseScalar(s) {
+  const t = s.trim();
+  if (t === "") return null;
+  if (t === "true" || t === "false") return t === "true";
+  if (t !== "" && !Number.isNaN(Number(t))) return Number(t);
+  return t;
+}
+
+async function submitSingle(e) {
+  e.preventDefault();
+  const form = e.target, msg = $("#single-msg");
+  const d = S.config.defaults;
+  const overrides = {};
+  try {
+    for (const inp of form.querySelectorAll("[name]")) {
+      const k = inp.name;
+      if (k === "run_name") continue;
+      const v = inp.dataset.json ? JSON.parse(inp.value) : parseScalar(inp.value);
+      if (JSON.stringify(v) !== JSON.stringify(d[k])) overrides[k] = v;
+    }
+  } catch (err) { msg.className = "msg err"; msg.textContent = `JSON inválido: ${err.message}`; return; }
+  const run_name = form.run_name.value.trim();
+  msg.className = "msg"; msg.textContent = "lanzando…";
+  try {
+    const r = await (await api("/api/runs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ run_name, overrides }) })).json();
+    msg.className = "msg ok";
+    msg.textContent = `Lanzada (pid ${r.pid}). Cambios: ${Object.keys(overrides).length ? JSON.stringify(overrides) : "ninguno"}. Aparece en la lista en unos segundos.`;
+    waitFor(run_name, "run");
+  } catch (err) { msg.className = "msg err"; msg.textContent = err.message; }
+}
+
+function parseLines(text, list) {
+  const out = {};
+  for (const raw of text.split("\n")) {
+    const line = raw.trim();
+    if (!line || line.startsWith("#")) continue;
+    const i = line.indexOf(":");
+    if (i < 0) throw new Error(`falta ":" en "${line}"`);
+    const k = line.slice(0, i).trim(), v = line.slice(i + 1);
+    out[k] = list ? v.split(",").map(parseScalar).filter((x) => x !== null) : parseScalar(v);
+  }
+  return out;
+}
+
+async function submitGrid(e) {
+  e.preventDefault();
+  const form = e.target, msg = $("#grid-msg");
+  let body;
+  try {
+    body = { name: form.name.value.trim(), parallel: Number(form.parallel.value), stagger_seconds: Number(form.stagger_seconds.value),
+      grid: parseLines(form.grid.value, true), common: parseLines(form.common.value, false) };
+  } catch (err) { msg.className = "msg err"; msg.textContent = err.message; return; }
+  msg.className = "msg"; msg.textContent = "lanzando…";
+  try {
+    const r = await (await api("/api/grids", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).json();
+    msg.className = "msg ok";
+    msg.textContent = `Lanzada (pid ${r.pid}): ${r.runs.length} corridas — ${r.runs.join(", ")}`;
+    waitFor(body.name, "grid");
+  } catch (err) { msg.className = "msg err"; msg.textContent = err.message; }
+}
+
+function waitFor(name, kind, tries = 40) {
+  const found = S.runs.some((x) => x.name === name);
+  if (found) { select({ kind, name }); return; }
+  if (tries > 0) setTimeout(() => waitFor(name, kind, tries - 1), 1500);
+}
+
+// -- arranque ---------------------------------------------------------------------------------
+$("#connect").addEventListener("submit", connect);
+$("#btn-disconnect").addEventListener("click", disconnect);
+$("#btn-new").addEventListener("click", openLaunch);
+$("#btn-download").addEventListener("click", download);
+$("#btn-report").addEventListener("click", () => S.sel && openHtml(`/api/runs/${enc(S.sel.name)}/report`));
+$("#btn-grid-report").addEventListener("click", () => S.sel && openHtml(`/api/grids/${enc(S.sel.name)}/report`));
+$("#btn-log").addEventListener("click", () => { $("#log-box").open = true; loadLog(); $("#log-box").scrollIntoView({ behavior: "smooth" }); });
+$("#log-box").addEventListener("toggle", () => { if ($("#log-box").open) loadLog(); });
+$("#seg-step").addEventListener("change", (e) => {
+  S.segStep = Number(e.target.value);
+  Charts.segments($("#ch-seg"), S.detail.steps.find((s) => s.step === S.segStep));
+});
+document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => {
+  document.querySelectorAll(".tab").forEach((x) => x.classList.toggle("on", x === t));
+  $("#form-single").hidden = t.dataset.tab !== "single";
+  $("#form-grid").hidden = t.dataset.tab !== "grid";
+}));
+$("#form-single").addEventListener("submit", submitSingle);
+$("#form-grid").addEventListener("submit", submitGrid);
+window.addEventListener("resize", () => { if (S.detail) renderRun(); });
+
+const savedUrl = sessionStorage.getItem("monitor.url"), savedToken = sessionStorage.getItem("monitor.token");
+if (savedUrl) $("#api-url").value = savedUrl;
+if (savedToken) { $("#api-token").value = savedToken; connect(); }

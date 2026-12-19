@@ -309,7 +309,8 @@ class SDFTTrainer:
         cfg = self.cfg
         from .progress import Progress
 
-        self.progress = Progress(self.run_dir, cfg.steps, cfg.eval_every, cfg.eval_at_start)
+        if getattr(self, "progress", None) is None:  # step_03 la crea antes, mientras carga el modelo
+            self.progress = Progress(self.run_dir, cfg.steps, cfg.eval_every, cfg.eval_at_start)
         if cfg.eval_at_start:
             print_eval(self.evaluate())
         for _ in range(cfg.steps):

@@ -57,6 +57,7 @@ Todos se corren desde la raíz del repo.
 | `step_04_report.py` | Rearma el `report.html` de una corrida. | cualquier máquina |
 | `step_05_grid.py` | Grid search: una corrida de `step_03` por combinación de [`grid.yaml`](grid.yaml), de a varias a la vez en la misma GPU, y un `grid_report.html` para compararlas. | GPU |
 | `step_06_progress.py` | Barras de progreso de una corrida o de una grilla entera (avance, s/paso, cuánto falta). Refresca cada 10 s; `--once` muestra una vez. | donde corre el entrenamiento |
+| `step_07_monitor.py` | API del monitor: progreso en vivo, lanzar corridas y grillas, curvas de la pérdida y descargas. Escucha en 127.0.0.1; se usa con un túnel SSH y la página `apps/training-monitor/`. | pod |
 
 Cualquier hiperparámetro se pisa con `--set clave=valor`, por ejemplo
 `--set steps=128 --set segment_weights.thinking=0`. Los valores por defecto están en
@@ -81,6 +82,9 @@ python -m uv pip install --python .venv peft accelerate
 ```
 
 ### En RunPod
+
+El paso a paso completo (todo en `/workspace`, lanzar en segundo plano, monitor con túnel SSH) está en
+[`runbook/runpod-entrenamiento.md`](../../../../runbook/runpod-entrenamiento.md).
 
 **GPU:** conviene una de 24 GB o más. La generación llega hasta 1024 tokens y los logits de 1024
 posiciones × 152 mil tokens del vocabulario ocupan unos 600 MB por tensor; el entrenamiento

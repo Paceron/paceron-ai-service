@@ -55,6 +55,10 @@ class Progress:
         self.write()
 
     # -- avisos del entrenador ---------------------------------------------------------------
+    def set_phase(self, phase: str, detail: str = "") -> None:
+        self.phase, self.detail = phase, detail
+        self.write(echo=True)
+
     def eval_start(self, step: int, total_items: int) -> None:
         self.phase, self._eval_t0, self._eval_items = "evaluando", time.time(), (0, total_items)
         self.detail = f"evaluación del paso {step}"
