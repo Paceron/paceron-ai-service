@@ -75,3 +75,10 @@ def test_debug_ui_flag():
         assert Settings.from_env({**base, "PACERON_DEBUG_UI": raw}).debug_ui is False
     with pytest.raises(SettingsError, match="PACERON_DEBUG_UI"):
         Settings.from_env({**base, "PACERON_DEBUG_UI": "quizás"})
+
+
+def test_generation_limits_do_not_need_the_service_token():
+    from paceron_common.settings import generation_limits
+
+    assert generation_limits({}) == (16384, 1024)
+    assert generation_limits({"PACERON_MAX_MODEL_LEN": "8192", "PACERON_MAX_OUTPUT_TOKENS": "512"}) == (8192, 512)

@@ -125,3 +125,12 @@ class Settings:
             max_output_tokens=_int(env, "PACERON_MAX_OUTPUT_TOKENS", d["max_output_tokens"].default),
             debug_ui=_bool(env, "PACERON_DEBUG_UI"),
         )
+
+
+def generation_limits(env: Mapping[str, str] | None = None) -> tuple[int, int]:
+    """(max_model_len, max_output_tokens) con las mismas variables y defaults que Settings, sin pedir
+    los tokens del servicio: lo usa el entrenamiento, que necesita los mismos topes que el agente."""
+    env = os.environ if env is None else env
+    d = Settings.__dataclass_fields__
+    return (_int(env, "PACERON_MAX_MODEL_LEN", d["max_model_len"].default),
+            _int(env, "PACERON_MAX_OUTPUT_TOKENS", d["max_output_tokens"].default))

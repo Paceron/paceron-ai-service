@@ -131,12 +131,12 @@ def load_config(path: str | Path | None = None, overrides: list[str] | None = No
         raise ValueError(f"Segmentos desconocidos en segment_weights: {sorted(bad)}")
     cfg.segment_weights = weights
     if cfg.max_new_tokens is None or cfg.max_model_len is None:
-        from paceron_common.settings import Settings, load_env_file
+        from paceron_common.settings import generation_limits, load_env_file
 
-        load_env_file(REPO_ROOT / ".env")
-        settings = Settings.from_env()
-        cfg.max_new_tokens = cfg.max_new_tokens or settings.max_output_tokens
-        cfg.max_model_len = cfg.max_model_len or settings.max_model_len
+        load_env_file(REPO_ROOT / ".env")  # puede no existir (pod de entrenamiento): quedan los defaults
+        model_len, output_tokens = generation_limits()
+        cfg.max_new_tokens = cfg.max_new_tokens or output_tokens
+        cfg.max_model_len = cfg.max_model_len or model_len
     if cfg.loss not in ("forward", "reverse", "mixed", "jsd"):
         raise ValueError("loss debe ser forward, reverse, mixed o jsd")
     if not 0.0 <= cfg.loss_mix <= 1.0 or (cfg.loss == "jsd" and cfg.loss_mix in (0.0, 1.0)):
