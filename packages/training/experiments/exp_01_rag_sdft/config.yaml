@@ -48,6 +48,7 @@ num_loss_tokens_to_skip: 0
 
 log_top_k: 10
 eval_every: 16
+eval_at_start: true       # paso 0 = modelo base; la grilla lo evalúa una sola vez
 eval_exercises_limit: 0
 sandbox_limit: 0
 embedder_device: cuda

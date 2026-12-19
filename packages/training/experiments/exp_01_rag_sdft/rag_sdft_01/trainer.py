@@ -274,7 +274,8 @@ class SDFTTrainer:
     # -- bucle -----------------------------------------------------------------------------
     def train(self) -> None:
         cfg = self.cfg
-        print_eval(self.evaluate())
+        if cfg.eval_at_start:
+            print_eval(self.evaluate())
         for _ in range(cfg.steps):
             m = self.train_step()
             glog.append_jsonl(self.run_dir / "steps.jsonl", m)

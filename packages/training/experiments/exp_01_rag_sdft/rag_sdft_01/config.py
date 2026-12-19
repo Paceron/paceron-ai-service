@@ -66,6 +66,9 @@ class Config:
     # Registro y evaluación
     log_top_k: int = 10
     eval_every: int = 16  # 0 = solo al principio y al final
+    # La evaluación del paso 0 es la del modelo base: en una grilla con la misma semilla da igual en
+    # todas las corridas, así que la grilla la hace una sola vez.
+    eval_at_start: bool = True
     eval_exercises_limit: int = 0  # 0 = todos los ejercicios de evaluación (gradings con KL)
     sandbox_limit: int = 0  # 0 = todos los casos del sandbox
     embedder_device: str = "cuda"
@@ -105,10 +108,16 @@ def load_config(path: str | Path | None = None, overrides: list[str] | None = No
             data.setdefault(head, {})[tail] = value
         else:
             data[key] = value
-    known = {f.name for f in fields(Config)}
-    unknown = set(data) - known
+    known = {f.name: f.type for f in fields(Config)}
+    unknown = set(data) - set(known)
     if unknown:
         raise ValueError(f"Claves desconocidas en la config: {sorted(unknown)}")
+    for key, value in data.items():  # PyYAML lee `1e-5` (sin punto) como texto, no como float
+        if isinstance(value, str) and known[key] in ("float", "int", "int | None"):
+            try:
+                data[key] = float(value) if known[key] == "float" else int(value)
+            except ValueError:
+                raise ValueError(f"{key} tiene que ser un número, no {value!r}") from None
     cfg = Config(**data)
     weights = {s: 1.0 for s in SEGMENTS}
     weights.update(cfg.segment_weights)

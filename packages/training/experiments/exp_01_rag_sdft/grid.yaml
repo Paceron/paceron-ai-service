@@ -1,0 +1,16 @@
+# Grid search de exp-01. Cada combinación es una corrida normal de step_03_train.py:
+# toma config.yaml, le aplica `common` y después los valores de su combinación.
+# Las corridas quedan en <output_dir>/runs/<name>/<etiqueta>/ y la comparación en
+# <output_dir>/runs/<name>/grid_report.html.
+
+name: auto        # auto = grid-<fecha y hora>
+parallel: 1       # corridas a la vez en la misma GPU (ver README: cómo elegirlo)
+
+common:
+  steps: 32
+  eval_every: 16              # evalúa en 16 y en 32; el paso 0 se evalúa una sola vez en toda la grilla
+  embedder_device: cpu        # el embedder del sandbox en CPU: ~2 GB menos de VRAM por corrida
+
+grid:
+  ema_decay: [0.957, 0.99, 0.997]
+  learning_rate: [1.0e-5, 1.0e-4, 2.0e-4]

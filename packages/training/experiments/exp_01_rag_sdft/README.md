@@ -38,6 +38,7 @@ Todos se corren desde la raíz del repo.
 | `step_02_smoke.py` | Pruebas fail-fast: adapters, LoRA-FA, que el teacher vea la demo, 2 pasos reales, evaluación de punta a punta, registros y reporte. | la GPU donde se va a entrenar |
 | `step_03_train.py` | El entrenamiento. Evalúa en el paso 0 (modelo base), cada `eval_every` pasos y al final. | GPU |
 | `step_04_report.py` | Rearma el `report.html` de una corrida. | cualquier máquina |
+| `step_05_grid.py` | Grid search: una corrida de `step_03` por combinación de [`grid.yaml`](grid.yaml), de a varias a la vez en la misma GPU, y un `grid_report.html` para compararlas. | GPU |
 
 Cualquier hiperparámetro se pisa con `--set clave=valor`, por ejemplo
 `--set steps=128 --set segment_weights.thinking=0`. Los valores por defecto están en
@@ -84,6 +85,53 @@ uv run --no-sync python packages/training/experiments/exp_01_rag_sdft/step_03_tr
 `uv sync --all-packages --extra gpu` instala las mismas versiones del `uv.lock` con las que se
 probó el código: torch 2.15, transformers 5.27.1, peft 0.22.0, accelerate 1.16.0 y bitsandbytes
 0.51.0. El índice BGE-M3 del sandbox se construye la primera vez y queda en `~/.cache/paceron-ai`.
+
+## Grid search
+
+[`grid.yaml`](grid.yaml) define la grilla: 32 pasos, EMA en {0,957 · 0,99 · 0,997} y learning rate
+en {1e-5 · 1e-4 · 2e-4}, o sea 9 corridas. Cada combinación es una corrida normal de `step_03`
+con `--set`, así que todo lo del resto de este README vale igual para cada una.
+
+```bash
+# ver qué se lanzaría, sin cargar nada
+uv run --no-sync python packages/training/experiments/exp_01_rag_sdft/step_05_grid.py --dry-run
+# lanzar de a 3 en la misma GPU
+uv run --no-sync python packages/training/experiments/exp_01_rag_sdft/step_05_grid.py --parallel 3
+# retomar una grilla cortada (saltea las terminadas; las cortadas se renombran, no se borran)
+uv run --no-sync python packages/training/experiments/exp_01_rag_sdft/step_05_grid.py --resume grid-AAAAMMDD-HHMMSS
+```
+
+Queda todo en `var/trainings/exp_01_rag_sdft/runs/<grilla>/`: una carpeta por corrida (con su
+`report.html` de siempre), `logs/<corrida>.log` con la consola de cada una, `grid.json` con el plan
+y `grid_report.html`. Ese reporte tiene un mapa de calor ema × lr para la métrica que elijas
+(éxito del sandbox, sección en ≤3 búsquedas, herramienta, close_chat, sintaxis, KL de evaluación,
+drift) y la tabla completa con el enlace al reporte de cada corrida. Se rearma cada vez que
+termina una corrida.
+
+Detalles que cuidan la comparación y la VRAM:
+
+- **Misma semilla en todas:** recorren los ejercicios en el mismo orden, así la diferencia sale de
+  los hiperparámetros.
+- **El paso 0 se evalúa una vez:** en el paso 0 el student es el modelo base y la evaluación es
+  greedy, así que da igual en las 9. La hace solo la primera corrida (`eval_at_start`).
+- **El embedder del sandbox va en CPU** (`common.embedder_device: cpu`): son unos 2 GB menos de
+  VRAM por corrida, y embeber una consulta corta en CPU es rápido. El índice se calcula una sola
+  vez antes de lanzar, para que las corridas no escriban la misma caché a la vez.
+- **`PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True`** en cada proceso, para que la memoria
+  fragmentada de uno no le quite lugar a los otros.
+
+### ¿Cuántas a la vez?
+
+Cada corrida es un proceso con su propio Qwen en 4-bit. Correr varias en la misma GPU sirve porque
+una sola casi nunca la usa entera: generar token por token con un solo ejercicio deja la GPU
+esperando memoria, y entre pasos hay ratos de CPU (sandbox, BM25, registros). Con varias, esos
+huecos los llena otra. No es gratis: cuando dos calculan a la vez se reparten la GPU, así que cada
+una va más lenta que sola. La ganancia real es el tiempo total de la grilla.
+
+Para elegir `--parallel`: corré `step_02_smoke.py` en la GPU y mirá el `VRAM=` que imprime cada paso
+(el pico). Sumale ~1 GB por proceso (contexto de CUDA) y dividí la VRAM de la GPU por eso, dejando
+un margen del 10 %. Por ejemplo, con un pico de 12 GB en una GPU de 48 GB entran 3. Si un proceso
+se queda sin memoria, falla solo esa corrida y se relanza con `--resume`.
 
 ## Topes de generación: los mismos que el agente
 
