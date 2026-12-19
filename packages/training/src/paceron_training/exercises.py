@@ -16,6 +16,9 @@ import re
 
 from paceron_common.messages import Message
 
+# Igual que el límite del system prompt (rag@9): un thinking más largo no sirve de demostración.
+MAX_THINKING_WORDS = 120
+
 _TOOL_CALL = re.compile(r"<tool_call>\s*(\{.*\})\s*</tool_call>", re.S)
 _THINKING = re.compile(r"<thinking>(.*?)</thinking>", re.S)
 _DOC = re.compile(r'<doc id="([^"]+)"')
@@ -40,6 +43,10 @@ def tool_name(message: Message) -> str | None:
 def thinking(message: Message) -> str:
     m = _THINKING.search(message.get("content", ""))
     return m.group(1).strip() if m else ""
+
+
+def thinking_words(message: Message) -> int:
+    return len(thinking(message).split())
 
 
 def mentions_earlier_search(text: str) -> bool:

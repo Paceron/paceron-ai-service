@@ -1,6 +1,6 @@
 import json
 
-from paceron_training.exercises import exercises, mentions_earlier_search, trim_turn
+from paceron_training.exercises import MAX_THINKING_WORDS, exercises, mentions_earlier_search, thinking_words, trim_turn
 
 
 def asst(name: str, thinking: str = "I search the docs.", **arguments) -> dict:
@@ -84,3 +84,8 @@ def test_flags_thinking_that_mentions_an_earlier_search():
     assert mentions_earlier_search("The previous search did not show it. I search again with other words.")
     assert mentions_earlier_search("The results still don't mention editing the team.")
     assert not mentions_earlier_search("The trainer wants to hide the team. I search the docs for team settings.")
+
+
+def test_thinking_word_limit_matches_prompt():
+    assert MAX_THINKING_WORDS == 120
+    assert thinking_words(asst("respond", thinking="one two three", text="x")) == 3

@@ -12,6 +12,7 @@ Reglas:
 - Si encontró la sección tras varias búsquedas, queda solo la última que la trajo. En los escenarios
   (refusals, no documentadas) se guardan todos los intentos.
 - `excluir.json`: lista de {"id": "...", "motivo": "..."} con trazas descartadas a mano.
+- Se descarta el ejercicio cuyo thinking pasa MAX_THINKING_WORDS (el límite del prompt).
 - Se marca `needs_review` cuando, tras recortar, el thinking habla de una búsqueda que ya no está.
 """
 
@@ -22,7 +23,15 @@ from pathlib import Path
 
 from paceron_harness.rag.corpus import load_corpus
 from paceron_harness.rag.prompt import RAG_PROMPT_VERSION, rag_system
-from paceron_training.exercises import exercises, mentions_earlier_search, thinking, tool_name, trim_turn
+from paceron_training.exercises import (
+    MAX_THINKING_WORDS,
+    exercises,
+    mentions_earlier_search,
+    thinking,
+    thinking_words,
+    tool_name,
+    trim_turn,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -86,6 +95,9 @@ def main() -> None:
             stats["recortadas"] += trimmed_any
             for k, ex in enumerate(exercises(system, turns)):
                 name = tool_name(ex["demo"])
+                if thinking_words(ex["demo"]) > MAX_THINKING_WORDS:
+                    descartes.append((f"{tr['id']}:{k}", f"thinking de {thinking_words(ex['demo'])} palabras"))
+                    continue
                 flag = trimmed_any and mentions_earlier_search(thinking(ex["demo"]))
                 row = {
                     "id": f"{tr['id']}:{k}", "source": tr["source"], "prompt": RAG_PROMPT_VERSION,

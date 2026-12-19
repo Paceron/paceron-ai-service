@@ -28,7 +28,7 @@ def test_system_has_no_placeholders_or_distillation():
 
 
 def test_prompt_version():
-    assert RAG_PROMPT_VERSION == "rag@8"
+    assert RAG_PROMPT_VERSION == "rag@9"
 
 
 def test_system_forbids_inventing_and_markdown():
@@ -72,3 +72,7 @@ def test_terms_questions_search_the_terms():
     s = system()
     assert "what Paceron allows, forbids or is responsible for" in s
     assert "search the Terms and Conditions before you answer or refuse" in s
+
+
+def test_thinking_limit_is_120_words():
+    assert "(under 120 words)" in system()
