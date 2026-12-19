@@ -37,7 +37,30 @@ def load_split(cfg: Config) -> tuple[list[dict], list[dict], list[dict]]:
     missing = [n for n in ("train.jsonl", "eval.jsonl", "sandbox_cases.jsonl") if not (d / n).exists()]
     if missing:
         raise SystemExit(f"Faltan {missing} en {d}: corré primero step_01_prepare_data.py")
-    return read_jsonl(d / "train.jsonl"), read_jsonl(d / "eval.jsonl"), read_jsonl(d / "sandbox_cases.jsonl")
+    train, held = read_jsonl(d / "train.jsonl"), read_jsonl(d / "eval.jsonl")
+    system = current_system(cfg)
+    if system is not None:
+        refresh_system(train + held, system)
+    return train, held, read_jsonl(d / "sandbox_cases.jsonl")
+
+
+def current_system(cfg: Config) -> str | None:
+    """El system prompt de hoy (el mismo que usa el sandbox). None si no está el corpus."""
+    corpus_dir = cfg.resolve("corpus/rag")
+    if not corpus_dir.exists():
+        return None
+    from paceron_harness.rag.corpus import load_corpus
+    from paceron_harness.rag.prompt import rag_system
+
+    return rag_system(load_corpus(corpus_dir))
+
+
+def refresh_system(exercises: list[dict], system: str) -> None:
+    """Los ejercicios guardaron el system prompt de cuando se generaron (rag@9). Se reemplaza por el
+    actual para que student, teacher y sandbox vean las mismas instrucciones; la demo no cambia."""
+    for ex in exercises:
+        if ex["prefix"] and ex["prefix"][0]["role"] == "system":
+            ex["prefix"][0] = {**ex["prefix"][0], "content": system}
 
 
 def new_run_dir(cfg: Config) -> Path:

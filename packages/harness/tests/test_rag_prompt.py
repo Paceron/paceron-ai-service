@@ -28,7 +28,11 @@ def test_system_has_no_placeholders_or_distillation():
 
 
 def test_prompt_version():
-    assert RAG_PROMPT_VERSION == "rag@9"
+    assert RAG_PROMPT_VERSION == "rag@10"
+
+
+def test_system_asks_to_close_the_tool_call():
+    assert "Only after `</tool_call>` can you end your message." in system()
 
 
 def test_system_forbids_inventing_and_markdown():

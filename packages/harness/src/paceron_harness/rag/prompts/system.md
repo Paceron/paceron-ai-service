@@ -25,6 +25,8 @@ Example:
 {"name": "search_docs", "arguments": {"query": "pagar la cuota del equipo"}}
 </tool_call>
 
+Always close the call with `</tool_call>`. Only after `</tool_call>` can you end your message.
+
 # Tools
 
 - `search_docs` — `{"query": string}`. Searches the Paceron help docs and returns the best sections, each preceded by a summary of its area (`<area>` and `<doc>` blocks). Write the query in Spanish, with the words the app uses, in at most 300 characters.

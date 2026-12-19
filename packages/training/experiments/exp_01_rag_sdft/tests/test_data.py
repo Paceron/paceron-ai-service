@@ -61,3 +61,11 @@ def test_sandbox_cases_use_held_traces_and_untrained_questions():
     assert ids == ["eval:a", "eval:c", "refusals:spam", "no_documentadas:reloj"]  # cine se entrena
     assert cases[0]["target_section"] == "a" and cases[0]["turns"] == [{"text": "qa", "expect": "answered"}]
     assert cases[2]["target_section"] is None and [t["expect"] for t in cases[2]["turns"]] == ["refused", "closed"]
+
+
+def test_refresh_system_replaces_only_the_system_message():
+    from rag_sdft_01.run import refresh_system
+
+    ex = {"prefix": [{"role": "system", "content": "viejo"}, {"role": "user", "content": "hola"}], "demo": {"content": "d"}}
+    refresh_system([ex], "nuevo")
+    assert ex["prefix"][0]["content"] == "nuevo" and ex["prefix"][1]["content"] == "hola" and ex["demo"]["content"] == "d"
