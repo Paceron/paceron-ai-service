@@ -35,6 +35,15 @@ _QUERY = re.compile(r"<query>\s*(.*?)\s*</query>", re.S)
 _DATE = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}) \(([^)]+)\)$")
 
 
+def vram_needed_mb(cfg) -> int:
+    """Lo que ocupa una copia del modelo para inferencia: pesos (4 bits ≈ 0,7 GB por cada mil millones de
+    parámetros con la cuantización doble; si no, 2 GB) + ~1,5 GB de caché KV y activaciones."""
+    m = re.search(r"(\d+(?:\.\d+)?)B", cfg.model_name)
+    billions = float(m.group(1)) if m else 7.0
+    per_billion = 700 if getattr(cfg, "load_in_4bit", False) else 2048
+    return int(billions * per_billion + 1536)
+
+
 class Busy(RuntimeError):
     """El motor está cargando, generando o no tiene modelo: la API lo devuelve como 409."""
 

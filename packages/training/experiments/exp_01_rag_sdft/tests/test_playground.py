@@ -146,6 +146,39 @@ def test_does_not_load_a_second_backbone_while_training(env):
     assert client.get("/api/playground/status", headers=H).json()["trainings"] == ["entrenando"]
 
 
+def _training(tmp_path):
+    run = tmp_path / "out" / "runs" / "entrenando"
+    run.mkdir()
+    (run / "config.json").write_text("{}", encoding="utf-8")
+    Progress(run, steps=4, eval_every=0, eval_at_start=False, echo=False).step_done(1, 1.0)
+
+
+def test_second_copy_during_training_only_if_asked_and_it_fits(env, monkeypatch):
+    client, engine, tmp_path = env
+    _training(tmp_path)
+    gpu = {"name": "A5000", "util": 30, "mem_used_mb": 17500, "mem_total_mb": 24564}
+    monkeypatch.setattr("rag_sdft_01.monitor_api.gpu_status", lambda: [gpu])
+    need = client.get("/api/playground/status", headers=H).json()["vram_needed_mb"]
+    assert 5000 <= need <= 8000  # Qwen 7B en 4 bits
+    gpu["mem_used_mb"] = 24564 - need + 100  # no entra
+    r = client.post("/api/playground/load", headers=H, json={"force": True})
+    assert r.status_code == 409 and "VRAM" in r.json()["detail"] and FakeBackend.loads == 0
+    gpu["mem_used_mb"] = 17500
+    r = client.post("/api/playground/load", headers=H, json={"force": True})
+    assert r.status_code == 200
+    engine._thread.join()
+    assert FakeBackend.loads == 1 and engine.state == "listo"
+
+
+def test_without_gpu_info_force_still_loads(env, monkeypatch):
+    client, engine, tmp_path = env
+    _training(tmp_path)
+    monkeypatch.setattr("rag_sdft_01.monitor_api.gpu_status", lambda: None)  # CPU o sin nvidia-smi
+    assert client.post("/api/playground/load", headers=H, json={"force": True}).status_code == 200
+    engine._thread.join()
+    assert FakeBackend.loads == 1
+
+
 @pytest.mark.parametrize("body", [
     {"messages": []},
     {"messages": [{"role": "robot", "content": "x"}]},

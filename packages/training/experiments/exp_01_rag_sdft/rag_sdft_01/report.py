@@ -6,6 +6,7 @@ entrenamiento cada `report_every` pasos; se abre con doble clic, sin servidor.
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 from . import grading_log as glog
@@ -40,7 +41,10 @@ def build_report(run_dir: Path) -> Path:
     payload = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
     html = _TEMPLATE.replace("__DATA__", payload).replace("__TITLE__", f"exp-01 · {run_dir.name}")
     out = run_dir / "report.html"
-    out.write_bytes(html.encode("utf-8"))
+    # Atómico: el entrenamiento y el monitor pueden rearmarlo a la vez y nadie lee uno a medias.
+    tmp = run_dir / f"report.html.{os.getpid()}.tmp"
+    tmp.write_bytes(html.encode("utf-8"))
+    os.replace(tmp, out)
     return out
 
 

@@ -117,11 +117,19 @@ def read_gz(path: Path) -> Iterator[dict]:
             for line in fh:
                 if line.strip():
                     yield json.loads(line)
-    except (EOFError, OSError):  # corrida cortada a mitad de un miembro: se devuelve lo que había
+    except (EOFError, OSError, ValueError):  # cortada o escribiéndose a mitad de un registro: lo que había
         return
 
 
 def read_jsonl(path: Path) -> list[dict]:
+    """Se puede leer mientras se escribe: una última línea a medias se ignora."""
     if not path.exists():
         return []
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    out = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.strip():
+            try:
+                out.append(json.loads(line))
+            except ValueError:
+                break
+    return out

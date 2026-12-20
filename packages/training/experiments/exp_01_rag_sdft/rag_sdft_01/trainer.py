@@ -60,7 +60,26 @@ class SDFTTrainer:
         self._client = None
         self.progress = None  # lo crea train(); el smoke llama a evaluate() sin barra
 
+    # -- cancelación ------------------------------------------------------------------------
+    # SIGTERM (botón "Cancelar" del monitor) solo prende una bandera: se corta en el próximo punto
+    # seguro (antes de cada ejercicio, de entrenamiento o de evaluación), nunca a mitad del paso del
+    # optimizador. Un paso a medias no cuenta: los pesos quedan como al final del último completo.
+    def check_cancel(self) -> None:
+        if getattr(self, "cancel_requested", False):
+            raise Cancelled
+
+    def _on_cancel(self) -> None:
+        cfg = self.cfg
+        self.optimizer.zero_grad(set_to_none=True)
+        if self.step > 0 and not (self.run_dir / f"adapter_step_{self.step:04d}").exists():
+            self.a.save(self.run_dir / f"adapter_step_{self.step:04d}", self.tok, cfg,
+                        {"step": self.step, "cancelled": True})
+        if self.report_fn:
+            self.report_fn(self.run_dir)
+        self.progress.cancel()
+
     def _tick(self, part: str, i: int, n: int) -> None:
+        self.check_cancel()
         if self.progress is not None:
             self.progress.eval_tick(part, i, n)
 
@@ -159,6 +178,7 @@ class SDFTTrainer:
         batch = self.next_batch()
         records, losses = [], []
         for ex in batch:
+            self.check_cancel()
             prompt_ids = self._ids(student_messages(ex))
             if prompt_ids.shape[1] > cfg.prompt_budget:  # el agente tampoco lo mandaría así
                 self.skipped["student_too_long"] += 1
@@ -305,15 +325,25 @@ class SDFTTrainer:
         return summary
 
     # -- bucle -----------------------------------------------------------------------------
-    def train(self) -> None:
-        cfg = self.cfg
+    def train(self) -> str:
+        """Devuelve "terminada" o "cancelada"."""
         from .progress import Progress
 
         if getattr(self, "progress", None) is None:  # step_03 la crea antes, mientras carga el modelo
-            self.progress = Progress(self.run_dir, cfg.steps, cfg.eval_every, cfg.eval_at_start)
+            self.progress = Progress(self.run_dir, self.cfg.steps, self.cfg.eval_every, self.cfg.eval_at_start)
+        try:
+            self._train_loop()
+        except Cancelled:
+            self._on_cancel()
+            return "cancelada"
+        return "terminada"
+
+    def _train_loop(self) -> None:
+        cfg = self.cfg
         if cfg.eval_at_start:
             print_eval(self.evaluate())
         for _ in range(cfg.steps):
+            self.check_cancel()
             m = self.train_step()
             glog.append_jsonl(self.run_dir / "steps.jsonl", m)
             print_step(m, cfg.steps)
@@ -330,6 +360,20 @@ class SDFTTrainer:
         if self.report_fn:
             self.report_fn(self.run_dir)
         self.progress.finish()
+
+
+class Cancelled(Exception):
+    """Se pidió cancelar la corrida (SIGTERM)."""
+
+
+def cancel_handler(trainer: SDFTTrainer):
+    """Manejador de SIGTERM: marca la cancelación; el trainer corta en el próximo punto seguro."""
+
+    def handler(signum, frame) -> None:
+        trainer.cancel_requested = True
+        print("\nCancelación pedida: corto antes del próximo ejercicio y guardo lo hecho…", flush=True)
+
+    return handler
 
 
 def _fmt(x, nd=4):

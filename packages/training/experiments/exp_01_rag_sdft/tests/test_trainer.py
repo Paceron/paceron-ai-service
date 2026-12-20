@@ -42,6 +42,43 @@ def test_eval_at_start_can_be_skipped(tmp_path):
         assert seen == expected
 
 
+def test_cancel_stops_at_a_safe_point_and_keeps_what_was_done(tmp_path):
+    from types import SimpleNamespace
+
+    import rag_sdft_01.trainer as tr
+    from rag_sdft_01 import progress
+    from rag_sdft_01.config import Config
+
+    t = SDFTTrainer.__new__(SDFTTrainer)
+    t.cfg = Config(steps=4, eval_every=0, eval_at_start=False, report_every=0, save_every=0,
+                   max_new_tokens=8, max_model_len=64)
+    reports, saved, evals = [], [], []
+    t.step, t.report_fn, t.run_dir, t.tok, t.skipped = 0, reports.append, tmp_path, None, Counter()
+    t.a = SimpleNamespace(save=lambda path, *a, **k: saved.append((path.name, a[-1])))
+    t.optimizer = SimpleNamespace(zero_grad=lambda **k: None)
+    t.evaluate = lambda: evals.append(t.step) or {"step": t.step}
+
+    def step():
+        for _ in range(3):  # ejercicios del paso: entre uno y otro se puede cortar
+            t.check_cancel()
+            if t.step == 2:
+                tr.cancel_handler(t)(15, None)  # llega SIGTERM a mitad del paso 3
+        t.step += 1
+        return {"step": t.step, "seconds": 1.0}
+
+    t.train_step = step
+    tr_print_eval, tr_print_step = tr.print_eval, tr.print_step
+    tr.print_eval, tr.print_step = (lambda s: None), (lambda m, n: None)
+    try:
+        assert t.train() == "cancelada"
+    finally:
+        tr.print_eval, tr.print_step = tr_print_eval, tr_print_step
+    assert t.step == 2  # el paso 3 quedó a medias: no cuenta
+    assert saved == [("adapter_step_0002", {"step": 2, "cancelled": True})]
+    assert reports == [tmp_path] and evals == []
+    assert progress.read(tmp_path)["phase"] == "cancelada"
+
+
 def test_generate_turns_off_qwen_sampling_defaults():
     from types import SimpleNamespace
 

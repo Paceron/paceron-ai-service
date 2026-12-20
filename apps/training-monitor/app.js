@@ -127,16 +127,19 @@ async function startStream() {
 }
 
 // -- lista de corridas ------------------------------------------------------------------------
+const FINAL = ["terminada", "cancelada"];  // la corrida ya no avanza
+const isFinal = (st) => !!st && FINAL.includes(st.phase);
+
 function statusLine(st) {
   if (!st) return "en cola";
-  const done = st.phase === "terminada";
+  const done = isFinal(st);
   const p = st.fraction == null ? "" : ` · ${Math.round(100 * st.fraction)}%`;
   return `${st.phase}${p} · paso ${st.step}/${st.steps}${done ? "" : st.eta_s != null ? ` · faltan ~${fmtTime(st.eta_s)}` : ""}`;
 }
 
 function miniBar(st) {
   const f = st && st.fraction != null ? st.fraction : 0;
-  return `<div class="mini-bar ${st && st.phase === "terminada" ? "done" : ""}"><div style="width:${(100 * f).toFixed(1)}%"></div></div>`;
+  return `<div class="mini-bar ${st && st.phase === "terminada" ? "done" : ""} ${st && st.phase === "cancelada" ? "cancelled" : ""}"><div style="width:${(100 * f).toFixed(1)}%"></div></div>`;
 }
 
 function runItem(r, short) {
@@ -151,7 +154,7 @@ function renderRuns() {
   if (!S.runs.length) { box.innerHTML = `<div class="empty">No hay corridas todavía.</div>`; return; }
   box.innerHTML = S.runs.map((x) => {
     if (x.kind !== "grid") return runItem(x);
-    const done = x.runs.filter((r) => r.status && r.status.phase === "terminada").length;
+    const done = x.runs.filter((r) => isFinal(r.status)).length;
     const sel = S.sel && S.sel.kind === "grid" && S.sel.name === x.name ? "sel" : "";
     return `<div class="grid-item"><div class="run-item ${sel}" data-grid="${x.name}"><div class="name">▦ ${x.name}</div>` +
       `<div class="meta">grilla · ${done}/${x.runs.length} terminadas</div></div>` +
@@ -196,16 +199,21 @@ function renderRun() {
   const fill = $("#run-bar");
   fill.style.width = `${(100 * (st.fraction || 0)).toFixed(1)}%`;
   fill.classList.toggle("done", st.phase === "terminada");
+  fill.classList.toggle("cancelled", st.phase === "cancelada");
   $("#run-progress").innerHTML = [
     `<span><b>${st.fraction == null ? "?" : Math.round(100 * st.fraction)}%</b> · ${st.detail || st.phase || ""}</span>`,
     `<span>paso <b>${st.step}/${st.steps}</b></span>`,
     st.evals_total !== "?" ? `<span>evaluaciones <b>${st.evals_done}/${st.evals_total}</b></span>` : "",
     st.elapsed_s != null ? `<span>lleva <b>${fmtTime(st.elapsed_s)}</b></span>` : "",
-    `<span>${st.phase === "terminada" ? "<b>terminada</b>" : `faltan <b>~${fmtTime(st.eta_s)}</b>`}</span>`,
+    `<span>${isFinal(st) ? `<b>${st.phase}</b>` : `faltan <b>~${fmtTime(st.eta_s)}</b>`}</span>`,
     st.sec_per_step ? `<span><b>${st.sec_per_step}</b> s/paso</span>` : "",
     st.sec_per_eval ? `<span><b>${fmtTime(st.sec_per_eval)}</b> por evaluación</span>` : "",
   ].join("");
   $("#btn-report").disabled = !d.has_report;
+  $("#btn-report").title = d.has_report && !isFinal(st) ? "Se arma con lo que haya hasta ahora" : "";
+  const cancel = $("#btn-cancel");
+  cancel.hidden = !st.phase || isFinal(st) || st.phase === "sin progress.json";
+  if (cancel.dataset.run !== d.name) { cancel.disabled = false; cancel.textContent = "Cancelar corrida"; cancel.dataset.run = d.name; }
 
   Charts.stackedParts($("#ch-parts"), d.steps, d.evals);
   Charts.klLines($("#ch-kl"), d.steps, d.evals);
@@ -289,9 +297,9 @@ function renderGrid() {
     const st = r.status;
     const f = st && st.fraction != null ? st.fraction : 0;
     return `<tr data-run="${r.queued ? "" : r.name}" style="cursor:${r.queued ? "default" : "pointer"}"><td>${r.name.split("/").pop()}</td>` +
-      `<td style="min-width:160px"><div class="mini-bar ${st && st.phase === "terminada" ? "done" : ""}"><div style="width:${(100 * f).toFixed(1)}%"></div></div></td>` +
+      `<td style="min-width:160px">${miniBar(st)}</td>` +
       `<td>${r.queued ? "en cola" : st.detail || st.phase}</td><td>${r.queued ? "" : `${st.step}/${st.steps}`}</td>` +
-      `<td>${r.queued ? "" : fmtTime(st.elapsed_s)}</td><td>${r.queued || st.phase === "terminada" ? "" : `~${fmtTime(st.eta_s)}`}</td><td>${st && st.sec_per_step ? st.sec_per_step : ""}</td></tr>`;
+      `<td>${r.queued ? "" : fmtTime(st.elapsed_s)}</td><td>${r.queued || isFinal(st) ? "" : `~${fmtTime(st.eta_s)}`}</td><td>${st && st.sec_per_step ? st.sec_per_step : ""}</td></tr>`;
   }).join("");
   $("#grid-runs").innerHTML = `<div class="table-wrap"><table><tr><th>Corrida</th><th>Avance</th><th>Fase</th><th>Paso</th><th>Lleva</th><th>Falta</th><th>s/paso</th></tr>${rows}</table></div>`;
   $("#grid-runs").querySelectorAll("tr[data-run]").forEach((tr) => {
@@ -397,6 +405,16 @@ $("#btn-new").addEventListener("click", openLaunch);
 $("#btn-download").addEventListener("click", download);
 $("#btn-report").addEventListener("click", () => S.sel && openHtml(`/api/runs/${enc(S.sel.name)}/report`));
 $("#btn-grid-report").addEventListener("click", () => S.sel && openHtml(`/api/grids/${enc(S.sel.name)}/report`));
+$("#btn-cancel").addEventListener("click", async () => {
+  if (!S.sel || S.sel.kind !== "run") return;
+  const name = S.sel.name;
+  if (!confirm(`¿Cancelar ${name}?\n\nCorta antes del próximo ejercicio. No se borra nada: queda el adapter del último paso completo, ` +
+               "las métricas, los gradings y el explorador de tokens.")) return;
+  const b = $("#btn-cancel");
+  b.disabled = true; b.textContent = "Cancelando…";
+  try { await api(`/api/runs/${enc(name)}/cancel`, { method: "POST" }); }
+  catch (err) { alert(err.message); b.disabled = false; b.textContent = "Cancelar corrida"; }
+});
 $("#btn-log").addEventListener("click", () => { $("#log-box").open = true; loadLog(); $("#log-box").scrollIntoView({ behavior: "smooth" }); });
 $("#log-box").addEventListener("toggle", () => { if ($("#log-box").open) loadLog(); });
 $("#seg-step").addEventListener("change", (e) => {

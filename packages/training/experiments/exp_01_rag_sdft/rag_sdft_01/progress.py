@@ -14,6 +14,9 @@ import time
 from pathlib import Path
 
 
+FINAL_PHASES = ("terminada", "cancelada")  # la corrida ya no avanza
+
+
 def bar(fraction: float | None, width: int = 24) -> str:
     if fraction is None:
         return "░" * width
@@ -88,9 +91,14 @@ class Progress:
         self.phase, self.detail = "terminada", ""
         self.write(echo=True)
 
+    def cancel(self) -> None:
+        self._eval_t0 = None
+        self.phase, self.detail = "cancelada", f"cancelada en el paso {self.step}/{self.steps}"
+        self.write(echo=True)
+
     # -- estimación ---------------------------------------------------------------------------
     def eta(self) -> float | None:
-        if self.phase == "terminada":
+        if self.phase in FINAL_PHASES:
             return 0.0
         per_step = sum(self.step_seconds) / len(self.step_seconds) if self.step_seconds else None
         per_eval = sum(self.eval_seconds) / len(self.eval_seconds) if self.eval_seconds else None
@@ -112,6 +120,8 @@ class Progress:
     def fraction(self) -> float | None:
         if self.phase == "terminada":
             return 1.0
+        if self.phase == "cancelada":
+            return self.step / self.steps if self.steps else 0.0
         eta = self.eta()
         elapsed = time.time() - self.t0
         return None if eta is None else elapsed / (elapsed + eta)
@@ -146,7 +156,7 @@ def render_line(s: dict, label_width: int = 0) -> str:
     pct = "  ?%" if frac is None else f"{round(100 * frac):>3}%"
     label = f"{s['label']:<{label_width}} " if label_width else ""
     what = s.get("detail") or s.get("phase", "")
-    eta = "listo" if s.get("phase") == "terminada" else f"faltan ~{fmt_time(s.get('eta_s'))}"
+    eta = {"terminada": "listo", "cancelada": "cancelada"}.get(s.get("phase")) or f"faltan ~{fmt_time(s.get('eta_s'))}"
     speed = f" · {s['sec_per_step']}s/paso" if s.get("sec_per_step") else ""
     return (f"{label}{bar(frac)} {pct} · paso {s['step']}/{s['steps']} · evals {s['evals_done']}/{s['evals_total']} · "
             f"{what} · {fmt_time(s.get('elapsed_s'))} · {eta}{speed}")
@@ -164,7 +174,7 @@ def read(run_dir: Path) -> dict | None:
 def run_status(run_dir: Path) -> dict:
     s = read(run_dir)
     if s:
-        if s["phase"] != "terminada" and time.time() - s.get("updated_at", 0) > 1800:
+        if s["phase"] not in FINAL_PHASES and time.time() - s.get("updated_at", 0) > 1800:
             s["detail"] = (s.get("detail") or s["phase"]) + " (sin novedades hace más de 30 min: ¿se cortó?)"
         return s
     cfg = json.loads((run_dir / "config.json").read_text(encoding="utf-8")) if (run_dir / "config.json").exists() else {}
@@ -192,11 +202,11 @@ def grid_lines(grid_dir: Path) -> list[str]:
         statuses.append(s)
         lines.append(render_line(s, width))
     fracs = [(s or {}).get("fraction") or 0.0 for s in statuses]
-    done = sum(1 for s in statuses if s and s["phase"] == "terminada")
-    running = sum(1 for s in statuses if s and s["phase"] != "terminada")
+    done = sum(1 for s in statuses if s and s["phase"] in FINAL_PHASES)
+    running = sum(1 for s in statuses if s and s["phase"] not in FINAL_PHASES)
     total = sum(fracs) / len(fracs) if fracs else 0.0
     # Lo que falta: la corrida más larga de las que corren + las de la cola, de a `parallel`.
-    etas = [s["eta_s"] for s in statuses if s and s["phase"] != "terminada" and s.get("eta_s") is not None]
+    etas = [s["eta_s"] for s in statuses if s and s["phase"] not in FINAL_PHASES and s.get("eta_s") is not None]
     lengths = [s["elapsed_s"] + (s.get("eta_s") or 0) for s in statuses if s and s.get("elapsed_s") and s.get("eta_s") is not None]
     queued = len(labels) - done - running
     parallel = max(int(meta.get("parallel", 1)), 1)

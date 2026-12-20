@@ -7,7 +7,10 @@
 - Lanzar corridas: solo step_03_train.py y step_05_grid.py, con hiperparámetros que valida el mismo
   load_config que usa el entrenamiento. Las claves con rutas (datos, salidas) no se pueden cambiar.
 - Sandbox de prompts (/api/playground/*): generar con Qwen sobre un dato de prueba editado, con top-k por
-  token. Un solo backbone en memoria (ver playground.py).
+  token. Un solo backbone en memoria (ver playground.py); durante un entrenamiento, una segunda copia
+  solo si se pide (`force`) y entra en la VRAM libre.
+- Explorador de tokens: se arma en el momento con lo que haya (no hace falta esperar a report_every).
+- Cancelar una corrida: SIGTERM a su proceso; corta en un punto seguro y guarda todo (ver trainer.py).
 """
 
 from __future__ import annotations
@@ -17,6 +20,7 @@ import json
 import os
 import re
 import secrets
+import signal
 import subprocess
 import sys
 import time
@@ -33,7 +37,9 @@ from . import grading_log as glog
 from . import playground as pg
 from .config import EXPERIMENT_DIR, REPO_ROOT, Config, load_config
 from .grid import _yaml_value, load_grid, plan
-from .progress import run_status
+from .progress import FINAL_PHASES, run_status
+from .progress import read as read_progress
+from .report import build_report
 
 NAME = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._-]{0,79}$")  # sin "." al principio: nada de ".."
 # Rutas y nombres: no se tocan desde la página (no tiene sentido y abre la puerta a escribir donde no va).
@@ -59,6 +65,10 @@ class Generate(BaseModel):
     sample_top_k: int | None = None     # top_k del muestreo (solo con temperatura > 0); None = 0 (sin top_k)
 
 
+class LoadModel(BaseModel):
+    force: bool = False  # cargar aunque haya un entrenamiento (segunda copia del backbone)
+
+
 class LaunchGrid(BaseModel):
     name: str
     parallel: int = 1
@@ -77,6 +87,14 @@ def popen_launcher(cmd: list[str], log_path: Path) -> int:
     return proc.pid
 
 
+def terminate(pid: int) -> None:
+    """SIGTERM a una corrida, solo si ese pid sigue siendo step_03_train.py (no otro proceso que reusó el pid)."""
+    cmdline = Path(f"/proc/{pid}/cmdline")
+    if cmdline.exists() and b"step_03_train" not in cmdline.read_bytes():
+        raise ProcessLookupError(pid)
+    os.kill(pid, signal.SIGTERM)
+
+
 def gpu_status() -> list[dict] | None:
     try:
         out = subprocess.run(
@@ -92,7 +110,7 @@ def gpu_status() -> list[dict] | None:
 
 
 def create_app(token: str, config_path: str | Path | None = None, launcher=popen_launcher,
-               engine: pg.Engine | None = None) -> FastAPI:
+               engine: pg.Engine | None = None, killer=terminate) -> FastAPI:
     base = load_config(config_path)
     engine = engine or pg.Engine(base)
     runs_dir = base.resolve(base.output_dir) / "runs"
@@ -123,8 +141,8 @@ def create_app(token: str, config_path: str | Path | None = None, launcher=popen
     def summary(d: Path, name: str) -> dict:
         cfg = json.loads((d / "config.json").read_text(encoding="utf-8"))
         return {"kind": "run", "name": name, "status": run_status(d),
-                "config": {k: cfg.get(k) for k in SUMMARY_KEYS}, "has_report": (d / "report.html").exists(),
-                "mtime": _mtime(d)}
+                "config": {k: cfg.get(k) for k in SUMMARY_KEYS},
+                "has_report": (d / "report.html").exists() or bool(_report_inputs(d)), "mtime": _mtime(d)}
 
     def list_runs() -> list[dict]:
         if not runs_dir.exists():
@@ -172,10 +190,30 @@ def create_app(token: str, config_path: str | Path | None = None, launcher=popen
 
     @app.get("/api/runs/{name:path}/report", dependencies=guarded)
     def report(name: str) -> FileResponse:
+        """El entrenamiento lo rearma cada report_every pasos; si hay datos más nuevos, se rearma acá."""
         d = run_dir(name)
-        if not (d / "report.html").exists():
-            raise HTTPException(404, "Todavía no hay reporte")
-        return FileResponse(d / "report.html", media_type="text/html")
+        inputs = _report_inputs(d)
+        out = d / "report.html"
+        if inputs and (not out.exists() or max(p.stat().st_mtime for p in inputs) > out.stat().st_mtime):
+            build_report(d)
+        if not out.exists():
+            raise HTTPException(404, "Todavía no hay datos para el explorador")
+        return FileResponse(out, media_type="text/html", headers={"Cache-Control": "no-store"})
+
+    @app.post("/api/runs/{name:path}/cancel", dependencies=guarded)
+    def cancel_run(name: str) -> dict:
+        d = run_dir(name)
+        s = read_progress(d)
+        if not s or s.get("phase") in FINAL_PHASES:
+            raise HTTPException(409, "La corrida no está corriendo")
+        pid = s.get("pid")
+        if not isinstance(pid, int) or not _alive(pid):
+            raise HTTPException(409, "El proceso de esa corrida ya no existe")
+        try:
+            killer(pid)
+        except (ProcessLookupError, PermissionError):
+            raise HTTPException(409, "El proceso de esa corrida ya no existe") from None
+        return {"name": name, "pid": pid, "detail": "Cancelación pedida: corta antes del próximo ejercicio y guarda lo hecho."}
 
     @app.get("/api/grids/{name}/report", dependencies=guarded)
     def grid_report(name: str) -> FileResponse:
@@ -307,7 +345,7 @@ def create_app(token: str, config_path: str | Path | None = None, launcher=popen
         for it in list_runs():
             for r in it.get("runs", [it]) if it["kind"] == "grid" else [it]:
                 s = r.get("status")
-                if s and s.get("phase") != "terminada" and time.time() - s.get("updated_at", 0) < 900:
+                if s and s.get("phase") not in FINAL_PHASES and time.time() - s.get("updated_at", 0) < 900:
                     if _alive(s.get("pid")):
                         out.append(r["name"])
         return out
@@ -351,17 +389,30 @@ def create_app(token: str, config_path: str | Path | None = None, launcher=popen
 
     @app.get("/api/playground/status", dependencies=guarded)
     def playground_status() -> dict:
+        gpus = gpu_status()
         return {**engine.status(), "trainings": active_trainings(),
+                "vram_needed_mb": pg.vram_needed_mb(base),
+                "vram_free_mb": gpus[0]["mem_total_mb"] - gpus[0]["mem_used_mb"] if gpus else None,
                 "adapters": pg.available_adapters(runs_dir, base.model_name),
                 "defaults": {"max_new_tokens": base.max_new_tokens, "temperature": 0.0, "top_p": 1.0,
                              "seed": 0, "top_k": 10}}
 
     @app.post("/api/playground/load", dependencies=guarded)
-    def playground_load() -> dict:
+    def playground_load(body: LoadModel | None = None) -> dict:
         busy = active_trainings()
         if busy and engine.backend is None:
-            raise HTTPException(409, f"Hay un entrenamiento corriendo ({', '.join(busy)}): ya tiene el modelo en "
-                                     "memoria y el sandbox no carga una segunda copia. Esperá a que termine.")
+            # El entrenamiento es otro proceso: su copia en la GPU no se puede compartir. Una segunda copia
+            # solo si se pide y entra en la VRAM libre (si no, se quedaría sin memoria el entrenamiento).
+            need = pg.vram_needed_mb(base)
+            if not (body and body.force):
+                raise HTTPException(409, f"Hay un entrenamiento corriendo ({', '.join(busy)}) con su propia copia "
+                                         f"del modelo. Para usar el sandbox igual hay que cargar otra (~{need / 1024:.1f} GB "
+                                         "de VRAM) y comparten la GPU.")
+            gpus = gpu_status()
+            free = gpus[0]["mem_total_mb"] - gpus[0]["mem_used_mb"] if gpus else None
+            if free is not None and free < need:
+                raise HTTPException(409, f"No entra otra copia: hacen falta ~{need / 1024:.1f} GB de VRAM y hay "
+                                         f"{free / 1024:.1f} GB libres. Esperá a que termine el entrenamiento.")
         engine.load()
         return engine.status()
 
@@ -400,6 +451,12 @@ def _alive(pid) -> bool:
     if os.name != "posix":
         return True
     return Path(f"/proc/{pid}").exists() if Path("/proc").exists() else True
+
+
+def _report_inputs(d: Path) -> list[Path]:
+    """Lo que alimenta al explorador de tokens (si no hay nada, no hay qué mostrar)."""
+    names = ("steps.jsonl", "evals.jsonl", "gradings_eval.jsonl.gz", "gradings_train.jsonl.gz")
+    return [d / n for n in names if (d / n).exists()]
 
 
 def _rel(p: Path) -> str:

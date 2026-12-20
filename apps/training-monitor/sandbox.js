@@ -164,14 +164,25 @@ async function refreshStatus() {
   pill.textContent = label;
   pill.className = `pill ${st.state === "listo" || st.state === "generando" ? "on" : st.state === "error" ? "err" : "off"}`;
   $("#sb-model-name").textContent = `${st.model}${st.load_in_4bit ? " · 4-bit" : ""} · ${st.device}`;
-  $("#sb-load").hidden = st.state !== "vacío" && st.state !== "error";
+  const idle = st.state === "vacío" || st.state === "error";
+  const second = idle && st.trainings.length > 0;  // el entrenamiento tiene su propia copia en otro proceso
+  $("#sb-load").hidden = !idle || second;
+  const force = $("#sb-load-force");
+  force.hidden = !second;
+  const gb = (mb) => (mb / 1024).toFixed(1);
+  const fits = st.vram_free_mb == null || st.vram_free_mb >= st.vram_needed_mb;
+  force.disabled = !fits;
+  force.textContent = `Cargar otra copia (~${gb(st.vram_needed_mb)} GB)`;
   $("#sb-unload").hidden = st.state !== "listo";
   const msgs = [];
   if (st.error) msgs.push(st.error);
   if (st.trainings.length) {
     msgs.push(st.state === "listo"
       ? `Ojo: hay un entrenamiento corriendo (${st.trainings.join(", ")}) y el sandbox también tiene el modelo cargado. Liberalo si no lo estás usando.`
-      : `Hay un entrenamiento corriendo (${st.trainings.join(", ")}): ya tiene el modelo en memoria, así que el sandbox espera a que termine.`);
+      : `Hay un entrenamiento corriendo (${st.trainings.join(", ")}) con su propia copia del modelo, en otro proceso. ` +
+        (fits ? `Podés cargar otra para el sandbox${st.vram_free_mb != null ? ` (hay ${gb(st.vram_free_mb)} GB libres)` : ""}: ` +
+                "comparten la GPU, así que los dos van un poco más lentos."
+              : `No entra otra copia: hacen falta ~${gb(st.vram_needed_mb)} GB y hay ${gb(st.vram_free_mb)} GB libres.`));
   } else if (st.state === "vacío") {
     msgs.push("Se carga una sola copia del modelo; los LoRA de las corridas van encima de esa misma copia. Lanzar un entrenamiento la libera.");
   }
@@ -196,9 +207,10 @@ async function refreshStatus() {
   }
 }
 
-async function modelAction(path) {
+async function modelAction(path, body) {
   $("#sb-model-msg").textContent = "";
-  try { await api(path, { method: "POST" }); } catch (err) { $("#sb-model-msg").textContent = err.message; return; }
+  const opts = body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : { method: "POST" };
+  try { await api(path, opts); } catch (err) { $("#sb-model-msg").textContent = err.message; return; }
   refreshStatus();
 }
 
@@ -376,6 +388,7 @@ $("#sb-blank").addEventListener("click", () => {
   renderItems(); renderMsgs();
 });
 $("#sb-load").addEventListener("click", () => modelAction("/api/playground/load"));
+$("#sb-load-force").addEventListener("click", () => modelAction("/api/playground/load", { force: true }));
 $("#sb-unload").addEventListener("click", () => modelAction("/api/playground/unload"));
 $("#sb-go").addEventListener("click", generate);
 $("#sb-export").addEventListener("click", exportLaunches);

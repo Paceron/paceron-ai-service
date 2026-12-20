@@ -1,5 +1,7 @@
 import gzip
 import json
+import os
+import time
 
 import pytest
 import yaml
@@ -40,8 +42,54 @@ def env(tmp_path):
         launched.append((cmd, log_path))
         return 4242
 
-    client = TestClient(create_app(TOKEN, cfg_path, launcher=fake_launcher))
+    KILLED.clear()
+    client = TestClient(create_app(TOKEN, cfg_path, launcher=fake_launcher, killer=KILLED.append))
     return client, runs, launched
+
+
+KILLED: list[int] = []
+
+
+def test_token_explorer_is_built_while_the_run_is_going(env):
+    client, runs, _ = env
+    run = runs / "prueba"
+    (run / "report.html").unlink()  # todavía no tocaba rearmarlo (report_every)
+    assert client.get("/api/runs/prueba", headers=H).json()["has_report"] is True
+    assert "texto 2" in client.get("/api/runs/prueba/report", headers=H).text
+    old = time.time() - 60
+    os.utime(run / "report.html", (old, old))
+    with gzip.open(run / "gradings_train.jsonl.gz", "at", encoding="utf-8") as fh:
+        fh.write(json.dumps({"step": 1, "student_text": "texto nuevo", "positions": []}) + "\n")
+    assert "texto nuevo" in client.get("/api/runs/prueba/report", headers=H).text  # se rearma con lo nuevo
+
+
+def test_no_token_explorer_without_data(env):
+    client, runs, _ = env
+    (runs / "vacia").mkdir()
+    (runs / "vacia" / "config.json").write_text("{}", encoding="utf-8")
+    assert client.get("/api/runs/vacia", headers=H).json()["has_report"] is False
+    assert client.get("/api/runs/vacia/report", headers=H).status_code == 404
+
+
+def test_cancel_signals_the_training_process(env):
+    client, _, _ = env
+    assert client.post("/api/runs/prueba/cancel").status_code == 401
+    r = client.post("/api/runs/prueba/cancel", headers=H)
+    assert r.status_code == 200 and KILLED == [os.getpid()]  # el pid que escribió progress.json
+    assert client.post("/api/runs/nada/cancel", headers=H).status_code == 404
+
+
+def test_cancelled_run_keeps_its_files_and_is_not_active(env):
+    client, runs, _ = env
+    p = Progress(runs / "prueba", steps=4, eval_every=0, eval_at_start=True, echo=False)
+    p.step_done(1, 10.0)
+    p.cancel()
+    st = client.get("/api/runs/prueba", headers=H).json()["status"]
+    assert st["phase"] == "cancelada" and st["eta_s"] == 0 and st["step"] == 1
+    assert client.post("/api/runs/prueba/cancel", headers=H).status_code == 409
+    assert KILLED == []
+    assert client.get("/api/playground/status", headers=H).json()["trainings"] == []
+    assert client.get("/api/runs/prueba/report", headers=H).status_code == 200
 
 
 def test_health_is_open_but_the_rest_needs_the_token(env):

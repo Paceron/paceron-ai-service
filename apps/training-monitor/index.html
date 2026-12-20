@@ -48,6 +48,7 @@
         <button id="btn-report" type="button">Explorador de tokens</button>
         <button id="btn-download" type="button">Descargar JSON</button>
         <button id="btn-log" type="button">Ver log</button>
+        <button id="btn-cancel" type="button" class="danger" hidden>Cancelar corrida</button>
       </div>
     </div>
     <div class="progress-card card">
@@ -174,6 +175,7 @@ embedder_device: cpu</textarea>
           <span id="sb-model-state" class="pill off">modelo sin cargar</span>
           <span id="sb-model-name" class="muted small"></span>
           <button id="sb-load" type="button" class="small-btn">Cargar modelo</button>
+          <button id="sb-load-force" type="button" class="small-btn" hidden>Cargar igual</button>
           <button id="sb-unload" type="button" class="small-btn" hidden>Liberar memoria</button>
         </div>
         <div id="sb-model-msg" class="muted small"></div>

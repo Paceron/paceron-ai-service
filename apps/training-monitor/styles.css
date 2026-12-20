@@ -75,6 +75,9 @@ main { display: grid; grid-template-columns: 300px minmax(0, 1fr); min-height: c
 .mini-bar { height: 4px; background: var(--bar-bg); border-radius: 2px; margin-top: 5px; overflow: hidden; }
 .mini-bar > div { height: 100%; background: var(--accent); }
 .mini-bar.done > div { background: var(--good); }
+.mini-bar.cancelled > div, .bar-fill.cancelled { background: var(--muted); }
+button.danger { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 45%, transparent); }
+button.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--bad) 12%, transparent); }
 
 .content { padding: 18px 22px 40px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .run-head { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; align-items: flex-start; }
