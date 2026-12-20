@@ -47,7 +47,9 @@ class HFChatClient:
         enc = self.tokenizer(text, add_special_tokens=False, return_tensors="pt").to(self.device)
         self.adapters.use("default")
         self.adapters.model.eval()
-        kwargs = {"do_sample": False} if temperature <= 0 else {"do_sample": True, "temperature": temperature, "top_p": top_p}
+        from .model import sampling_kwargs
+
+        kwargs = sampling_kwargs(temperature, top_p)
         with torch.no_grad():
             out = self.adapters.model.generate(
                 **enc, max_new_tokens=max_tokens, eos_token_id=self.stop_ids,

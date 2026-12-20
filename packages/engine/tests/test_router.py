@@ -82,3 +82,14 @@ def test_openrouter_without_key_fails_clearly():
 def test_unknown_engine_fails(env):
     with pytest.raises(SettingsError):
         Spy(env).router.client_for("rag")
+
+
+def test_local_engines_turn_off_the_models_sampling_defaults():
+    # vLLM toma repetition_penalty y top_k del generation_config de Qwen si no se mandan; llama.cpp usa los
+    # suyos. Se mandan explícitos para que el agente genere como el sandbox del entrenamiento.
+    r = Spy({"PACERON_ENGINE": "vllm", "PACERON_ADAPTERS": "rag"})
+    _, body = r.call("rag")
+    assert body["repetition_penalty"] == 1.0 and body["top_k"] == 0
+    r = Spy({"PACERON_ENGINE": "llamacpp", "PACERON_ADAPTERS": "rag"})
+    _, body = r.call("rag")
+    assert body["repeat_penalty"] == 1.0 and body["top_k"] == 0

@@ -184,11 +184,11 @@ async function refreshStatus() {
   if (!$("#sb-max").value) $("#sb-max").value = st.defaults.max_new_tokens;
   const md = st.model_defaults;
   if (md) {
-    $("#sb-rep").placeholder = `${md.repetition_penalty} (del modelo)`;
-    $("#sb-stk").placeholder = `${md.sample_top_k} (del modelo)`;
-    $("#sb-defaults-note").textContent = `El generation_config de Qwen trae repetition_penalty ${md.repetition_penalty} y top_k ${md.sample_top_k}: ` +
-      "generate los aplica aunque no se pidan (el entrenamiento hoy también). Vacío = usar esos. Con 1 no hay penalización. " +
-      "El top_k del muestreo solo cuenta con temperatura > 0.";
+    $("#sb-rep").placeholder = "1 (sin penalización)";
+    $("#sb-stk").placeholder = "0 (sin top_k)";
+    $("#sb-defaults-note").textContent = `Por defecto, sin penalización por repetición y sin top_k, igual que el entrenamiento y el agente. ` +
+      `El generation_config de Qwen trae repetition_penalty ${md.model_repetition_penalty} y top_k ${md.model_top_k}: ponelos para ver ` +
+      "cómo generaría un motor que los aplique solos. El top_k del muestreo solo cuenta con temperatura > 0.";
   }
   updateGo();
   if ((st.state === "cargando" || st.state === "generando") && !$("#view-sandbox").hidden) {

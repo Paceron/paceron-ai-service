@@ -97,3 +97,27 @@ def test_stop_ids_follow_generation_config(adapters):
     assert stop_token_ids(m, Tok()) == [5, 6]
     m.generation_config.eos_token_id = None
     assert stop_token_ids(m, Tok()) == [7, 9]
+
+
+def _qwen_like_defaults():
+    """Modelo chico con los defaults que trae el generation_config de Qwen (penalty y top_k)."""
+    model = tiny_qwen().eval()
+    gc = model.generation_config
+    gc.do_sample, gc.temperature, gc.top_p, gc.top_k, gc.repetition_penalty = True, 0.7, 0.8, 2, 1.5
+    return model
+
+
+@pytest.mark.parametrize("temperature", [0.0, 0.7])
+def test_sampling_kwargs_ignore_the_models_generation_config(temperature):
+    from rag_sdft_01.model import sampling_kwargs
+
+    model = _qwen_like_defaults()
+    ids = torch.tensor([[1, 2, 3, 1, 2, 3]])
+    torch.manual_seed(0)
+    out = model.generate(input_ids=ids, attention_mask=torch.ones_like(ids), max_new_tokens=4, pad_token_id=0,
+                         output_scores=True, output_logits=True, return_dict_in_generate=True,
+                         **sampling_kwargs(temperature, 1.0))
+    for logits, scores in zip(out.logits, out.scores):
+        expected = logits if temperature <= 0 else logits / temperature
+        # Sin penalización por repetición y sin top_k: los scores son los logits (escalados por la temperatura).
+        assert torch.allclose(scores, expected, atol=1e-5)

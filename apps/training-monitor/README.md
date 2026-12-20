@@ -20,8 +20,8 @@ Habla con la API de `packages/training/experiments/exp_01_rag_sdft/step_07_monit
   descargan en JSON.
   - **Memoria:** la API tiene una sola copia del backbone; los LoRA se cargan una vez cada uno sobre esa
     copia. No se carga si hay un entrenamiento corriendo, y se libera sola al lanzar una corrida o una grilla.
-  - **Ojo:** el `generation_config` de Qwen trae `repetition_penalty` (1.05 en el 7B) y `top_k=20`, y
-    `generate` los aplica aunque no se pidan. Por defecto el sandbox los usa, igual que el entrenamiento hoy.
+  - Por defecto, sin penalización por repetición y sin top_k, como el entrenamiento y el agente. El
+    `generation_config` de Qwen trae `repetition_penalty` 1.05 y `top_k=20`; se pueden poner a mano para comparar.
 
 ## Cómo se usa
 

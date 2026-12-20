@@ -10,9 +10,9 @@ Memoria (pedido de Juan): un solo backbone por proceso.
 
 Probabilidades del top-k: `logprob` es la del modelo (softmax de los logits crudos) y `logprob_final` la
 que usó generate después de los procesadores: repetition_penalty y, si se muestrea, temperatura, top_k y
-top_p. Ojo: el generation_config de Qwen trae repetition_penalty (1.05 en el 7B) y top_k=20, y generate
-los aplica aunque no se pidan (también vLLM con --generation-config auto). Acá se muestran y se pueden
-cambiar; por defecto quedan los del modelo, como en el sandbox de evaluación del entrenamiento.
+top_p. Por defecto, sin penalización y sin top_k, como el entrenamiento y el agente (model.sampling_kwargs):
+el generation_config de Qwen trae repetition_penalty 1.05 y top_k=20, y acá se pueden volver a poner
+para comparar.
 """
 
 from __future__ import annotations
@@ -142,8 +142,9 @@ class HFBackend:
         self.stop_ids = stop_token_ids(model, self.tok)
         self.torch = torch
         gc_ = model.generation_config
-        self.defaults = {"repetition_penalty": float(gc_.repetition_penalty or 1.0),
-                         "sample_top_k": int(gc_.top_k or 0)}
+        self.defaults = {"repetition_penalty": 1.0, "sample_top_k": 0,
+                         "model_repetition_penalty": float(gc_.repetition_penalty or 1.0),
+                         "model_top_k": int(gc_.top_k or 0)}
 
     def add_adapter(self, name: str, path: Path) -> None:
         """Sobre el mismo backbone: peft inyecta las capas LoRA en los módulos que ya existen."""
@@ -169,8 +170,11 @@ class HFBackend:
         rep = self.defaults["repetition_penalty"] if repetition_penalty is None else repetition_penalty
         stk = self.defaults["sample_top_k"] if sample_top_k is None else sample_top_k
         # Todo explícito: si no, generate completa con el generation_config del modelo.
-        sampling = {"do_sample": False, "temperature": None, "top_p": None, "top_k": None} if temperature <= 0 else {
-            "do_sample": True, "temperature": temperature, "top_p": top_p, "top_k": stk or None}
+        from .model import sampling_kwargs
+
+        sampling = {**sampling_kwargs(temperature, top_p), "repetition_penalty": rep}
+        if temperature > 0:
+            sampling["top_k"] = stk
         if adapter is None:
             ctx = self.model.disable_adapter() if self.peft else contextlib.nullcontext()
         else:
@@ -181,7 +185,7 @@ class HFBackend:
             out = self.model.generate(
                 **enc, max_new_tokens=max_new_tokens, eos_token_id=self.stop_ids, pad_token_id=self.tok.pad_token_id
                 or self.tok.eos_token_id, use_cache=True, output_logits=True, output_scores=True, return_dict_in_generate=True,
-                repetition_penalty=rep, **sampling)
+                **sampling)
         gen = out.sequences[0][n_prompt:].tolist()
         tokens = []
         for i, tid in enumerate(gen):

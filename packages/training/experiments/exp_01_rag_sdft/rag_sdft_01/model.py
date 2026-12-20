@@ -62,6 +62,16 @@ def stop_token_ids(model, tokenizer) -> list[int]:
     return sorted({i for i in ids if isinstance(i, int) and i >= 0})
 
 
+def sampling_kwargs(temperature: float, top_p: float = 1.0) -> dict:
+    """Parámetros de muestreo explícitos para generate. Si no se pasan, transformers completa con el
+    generation_config del modelo, y el de Qwen trae repetition_penalty (1.05 en el 7B) y top_k=20: el
+    on-policy no saldría de la distribución del student y la evaluación greedy tendría penalización.
+    Sin penalización y sin top_k, igual que el agente (paceron_engine los manda explícitos)."""
+    if temperature <= 0:
+        return {"do_sample": False, "temperature": None, "top_p": None, "top_k": 0, "repetition_penalty": 1.0}
+    return {"do_sample": True, "temperature": temperature, "top_p": top_p, "top_k": 0, "repetition_penalty": 1.0}
+
+
 class Adapters:
     def __init__(self, model, cfg: Config):
         from peft import LoraConfig, TaskType, get_peft_model

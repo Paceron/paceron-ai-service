@@ -140,7 +140,18 @@ def openrouter_client(key: str, model: str, **kw) -> OpenAICompatClient:
     )
 
 
+# Los motores locales completan lo que no se manda con sus defaults: vLLM toma repetition_penalty (1.05) y
+# top_k (20) del generation_config de Qwen y llama.cpp usa los suyos. Se mandan explícitos para que el agente
+# genere igual que el entrenamiento (rag_sdft_01.model.sampling_kwargs): sin penalización y sin top_k.
+VLLM_SAMPLING = {"repetition_penalty": 1.0, "top_k": 0}
+LLAMACPP_SAMPLING = {"repeat_penalty": 1.0, "top_k": 0}
+
+
+def vllm_client(url: str, model: str, **kw) -> OpenAICompatClient:
+    return OpenAICompatClient(url, model, extra_body=dict(VLLM_SAMPLING), **kw)
+
+
 def llamacpp_client(url: str, lora_id: int | None, total_loras: int, **kw) -> OpenAICompatClient:
     """llama-server carga todos los LoRA y elige por pedido cuál prender (scale 1) y cuáles no."""
     loras = [{"id": i, "scale": 1.0 if i == lora_id else 0.0} for i in range(total_loras)]
-    return OpenAICompatClient(url, "base", extra_body={"lora": loras}, **kw)
+    return OpenAICompatClient(url, "base", extra_body={"lora": loras, **LLAMACPP_SAMPLING}, **kw)

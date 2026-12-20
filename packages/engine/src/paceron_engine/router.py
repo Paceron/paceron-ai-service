@@ -8,7 +8,7 @@ from __future__ import annotations
 import httpx
 
 from paceron_common.settings import Settings, SettingsError
-from paceron_engine.clients import ChatClient, OpenAICompatClient, llamacpp_client, openrouter_client
+from paceron_engine.clients import ChatClient, llamacpp_client, openrouter_client, vllm_client
 
 _OPENROUTER_PREFIX = "openrouter:"
 
@@ -30,7 +30,7 @@ class Router:
 
         if s.engine == "vllm":
             model = harness if harness in s.adapters else "base"
-            return OpenAICompatClient(s.engine_url, model, **self._kw())
+            return vllm_client(s.engine_url, model, **self._kw())
         if s.engine == "llamacpp":
             lora_id = s.adapters.index(harness) if harness in s.adapters else None
             return llamacpp_client(s.engine_url, lora_id, len(s.adapters), **self._kw())

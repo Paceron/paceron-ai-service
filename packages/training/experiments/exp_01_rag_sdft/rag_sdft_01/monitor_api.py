@@ -55,8 +55,8 @@ class Generate(BaseModel):
     top_p: float = 1.0
     seed: int = 0
     top_k: int = 10                     # cuántas alternativas mostrar por token
-    repetition_penalty: float | None = None  # None = la del generation_config del modelo
-    sample_top_k: int | None = None     # top_k del muestreo (solo con temperatura > 0); None = el del modelo
+    repetition_penalty: float | None = None  # None = 1.0 (sin penalización, como el entrenamiento y el agente)
+    sample_top_k: int | None = None     # top_k del muestreo (solo con temperatura > 0); None = 0 (sin top_k)
 
 
 class LaunchGrid(BaseModel):

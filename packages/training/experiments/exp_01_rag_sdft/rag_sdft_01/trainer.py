@@ -26,6 +26,7 @@ from . import grading_log as glog
 from .config import Config
 from .data import encode, student_messages, teacher_messages
 from .losses import forward_kl, log_probs, loss_terms, position_stats, token_weights, weighted_mean
+from .model import sampling_kwargs
 from .segments import segment_tokens, token_bytes, token_texts
 
 
@@ -92,8 +93,7 @@ class SDFTTrainer:
     def generate(self, prompt_ids: torch.Tensor, *, sample: bool, max_new_tokens: int) -> torch.Tensor:
         self.a.use("default")
         self.model.eval()
-        kwargs = ({"do_sample": True, "temperature": self.cfg.gen_temperature, "top_p": self.cfg.gen_top_p}
-                  if sample else {"do_sample": False})
+        kwargs = sampling_kwargs(self.cfg.gen_temperature, self.cfg.gen_top_p) if sample else sampling_kwargs(0.0)
         out = self.model.generate(
             input_ids=prompt_ids, attention_mask=torch.ones_like(prompt_ids), max_new_tokens=max_new_tokens,
             eos_token_id=self.stop_ids, pad_token_id=self.tok.pad_token_id, use_cache=True, **kwargs,

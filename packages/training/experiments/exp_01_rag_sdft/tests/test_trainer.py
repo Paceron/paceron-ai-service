@@ -40,3 +40,30 @@ def test_eval_at_start_can_be_skipped(tmp_path):
         finally:
             tr.print_eval, tr.print_step = tr_print_eval, tr_print_step
         assert seen == expected
+
+
+def test_generate_turns_off_qwen_sampling_defaults():
+    from types import SimpleNamespace
+
+    import torch
+
+    from rag_sdft_01.config import Config
+    from rag_sdft_01.model import sampling_kwargs
+
+    seen = []
+
+    class Model:
+        def eval(self):
+            pass
+
+        def generate(self, **kw):
+            seen.append(kw)
+            return torch.zeros((1, kw["input_ids"].shape[1] + 1), dtype=torch.long)
+
+    t = SDFTTrainer.__new__(SDFTTrainer)
+    t.cfg = Config(gen_temperature=0.7, gen_top_p=0.9, max_new_tokens=8, max_model_len=64)
+    t.a, t.model, t.stop_ids = SimpleNamespace(use=lambda name: None), Model(), [2]
+    t.tok = SimpleNamespace(pad_token_id=0)
+    for sample, temp, top_p in ((True, 0.7, 0.9), (False, 0.0, 1.0)):
+        t.generate(torch.tensor([[1, 2]]), sample=sample, max_new_tokens=4)
+        assert {k: seen[-1][k] for k in sampling_kwargs(temp, top_p)} == sampling_kwargs(temp, top_p)
