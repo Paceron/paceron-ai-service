@@ -11,6 +11,17 @@ Habla con la API de `packages/training/experiments/exp_01_rag_sdft/step_07_monit
   evaluados con sus métricas por token.
 - **Lanzar:** una corrida o una grilla, con los hiperparámetros que quieras (los valida la API con el mismo
   `load_config` del entrenamiento).
+- **Sandbox de prompts:** elegir un dato de prueba (ejercicios apartados y de entrenamiento, y casos del
+  sandbox) con buscador y filtros, editar todos sus mensajes (system prompt, user, assistant, tool) y
+  generar el próximo mensaje con Qwen en el pod: base 4-bit o con el LoRA de alguna corrida. Se elige
+  temperatura, top_p, semilla, tope de tokens, penalización por repetición y top_k del muestreo. En cada
+  lanzamiento se ve si el agente aceptaría la salida, y al tocar un token aparecen las 10 opciones que tenía
+  el modelo: la probabilidad del modelo y la final, después de penalización y muestreo. Los lanzamientos se
+  descargan en JSON.
+  - **Memoria:** la API tiene una sola copia del backbone; los LoRA se cargan una vez cada uno sobre esa
+    copia. No se carga si hay un entrenamiento corriendo, y se libera sola al lanzar una corrida o una grilla.
+  - **Ojo:** el `generation_config` de Qwen trae `repetition_penalty` (1.05 en el 7B) y `top_k=20`, y
+    `generate` los aplica aunque no se pidan. Por defecto el sandbox los usa, igual que el entrenamiento hoy.
 
 ## Cómo se usa
 

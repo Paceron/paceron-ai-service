@@ -6,6 +6,8 @@
   arrancar (o sale de PACERON_MONITOR_TOKEN); no se guarda en ningún archivo.
 - Lanzar corridas: solo step_03_train.py y step_05_grid.py, con hiperparámetros que valida el mismo
   load_config que usa el entrenamiento. Las claves con rutas (datos, salidas) no se pueden cambiar.
+- Sandbox de prompts (/api/playground/*): generar con Qwen sobre un dato de prueba editado, con top-k por
+  token. Un solo backbone en memoria (ver playground.py).
 """
 
 from __future__ import annotations
@@ -28,6 +30,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from . import grading_log as glog
+from . import playground as pg
 from .config import EXPERIMENT_DIR, REPO_ROOT, Config, load_config
 from .grid import _yaml_value, load_grid, plan
 from .progress import run_status
@@ -42,6 +45,18 @@ SUMMARY_KEYS = ("steps", "lora_r", "ema_decay", "learning_rate", "loss", "loss_m
 class LaunchRun(BaseModel):
     run_name: str
     overrides: dict = Field(default_factory=dict)
+
+
+class Generate(BaseModel):
+    messages: list[dict]
+    adapter: str | None = None          # None = Qwen base; si no, "<corrida>/adapter" o ".../adapter_step_0008"
+    max_new_tokens: int | None = None   # None = el mismo tope que el agente
+    temperature: float = 0.0            # 0 = greedy, como el agente
+    top_p: float = 1.0
+    seed: int = 0
+    top_k: int = 10                     # cuántas alternativas mostrar por token
+    repetition_penalty: float | None = None  # None = la del generation_config del modelo
+    sample_top_k: int | None = None     # top_k del muestreo (solo con temperatura > 0); None = el del modelo
 
 
 class LaunchGrid(BaseModel):
@@ -76,8 +91,10 @@ def gpu_status() -> list[dict] | None:
     return gpus
 
 
-def create_app(token: str, config_path: str | Path | None = None, launcher=popen_launcher) -> FastAPI:
+def create_app(token: str, config_path: str | Path | None = None, launcher=popen_launcher,
+               engine: pg.Engine | None = None) -> FastAPI:
     base = load_config(config_path)
+    engine = engine or pg.Engine(base)
     runs_dir = base.resolve(base.output_dir) / "runs"
     logs_dir = base.resolve(base.output_dir) / "logs"
     grids_dir = base.resolve(base.output_dir) / "grids"
@@ -238,8 +255,9 @@ def create_app(token: str, config_path: str | Path | None = None, launcher=popen
             cmd += ["--config", str(config_path)]
         cmd += [a for s in sets for a in ("--set", s)]
         log_path = logs_dir / f"{body.run_name}.log"
+        freed = free_playground()
         pid = launcher(cmd, log_path)
-        return {"name": body.run_name, "pid": pid, "log": _rel(log_path), "sets": sets}
+        return {"name": body.run_name, "pid": pid, "log": _rel(log_path), "sets": sets, "playground_freed": freed}
 
     @app.post("/api/grids", dependencies=guarded)
     def launch_grid(body: LaunchGrid) -> dict:
@@ -270,11 +288,118 @@ def create_app(token: str, config_path: str | Path | None = None, launcher=popen
         if config_path:
             cmd += ["--config", str(config_path)]
         log_path = logs_dir / f"{body.name}.log"
+        freed = free_playground()
         pid = launcher(cmd, log_path)
         return {"name": body.name, "pid": pid, "runs": [it["label"] for it in items],
-                "log": _rel(log_path)}
+                "log": _rel(log_path), "playground_freed": freed}
+
+    # -- sandbox de prompts ------------------------------------------------------------------
+    # Un solo backbone por proceso (ver playground.py). Si hay un entrenamiento corriendo, ese proceso
+    # ya tiene el suyo: el sandbox no carga otro. Antes de lanzar, se libera el del sandbox.
+    def free_playground() -> bool:
+        try:
+            return engine.unload()
+        except pg.Busy as e:
+            raise HTTPException(409, f"{e}: el sandbox tiene el modelo ocupado") from None
+
+    def active_trainings() -> list[str]:
+        out = []
+        for it in list_runs():
+            for r in it.get("runs", [it]) if it["kind"] == "grid" else [it]:
+                s = r.get("status")
+                if s and s.get("phase") != "terminada" and time.time() - s.get("updated_at", 0) < 900:
+                    if _alive(s.get("pid")):
+                        out.append(r["name"])
+        return out
+
+    items_cache: dict = {}
+
+    def items() -> list[dict]:
+        if "all" not in items_cache:
+            from .run import current_system, data_dir
+
+            try:
+                system = current_system(base)
+            except Exception:  # noqa: BLE001 — sin corpus quedan los system prompts guardados
+                system = None
+            items_cache["all"] = pg.load_items(data_dir(base), system)
+        return items_cache["all"]
+
+    def adapter_ref(name: str | None) -> tuple[str, Path] | None:
+        if name is None:
+            return None
+        parts = name.split("/")
+        if not 2 <= len(parts) <= 3 or not all(NAME.match(p) for p in parts) or not pg.ADAPTER_DIR.match(parts[-1]):
+            raise HTTPException(400, "Adapter inválido")
+        d = runs_dir.joinpath(*parts)
+        if not (d / "adapter_config.json").exists():
+            raise HTTPException(404, f"No existe el adapter {name}")
+        return name, d
+
+    @app.get("/api/playground/items", dependencies=guarded)
+    def playground_items(reload: bool = False) -> list[dict]:
+        if reload:
+            items_cache.clear()
+        return [pg.summary(it) for it in items()]
+
+    @app.get("/api/playground/items/{item_id:path}", dependencies=guarded)
+    def playground_item(item_id: str) -> dict:
+        for it in items():
+            if it["id"] == item_id:
+                return it
+        raise HTTPException(404, f"No existe {item_id}")
+
+    @app.get("/api/playground/status", dependencies=guarded)
+    def playground_status() -> dict:
+        return {**engine.status(), "trainings": active_trainings(),
+                "adapters": pg.available_adapters(runs_dir, base.model_name),
+                "defaults": {"max_new_tokens": base.max_new_tokens, "temperature": 0.0, "top_p": 1.0,
+                             "seed": 0, "top_k": 10}}
+
+    @app.post("/api/playground/load", dependencies=guarded)
+    def playground_load() -> dict:
+        busy = active_trainings()
+        if busy and engine.backend is None:
+            raise HTTPException(409, f"Hay un entrenamiento corriendo ({', '.join(busy)}): ya tiene el modelo en "
+                                     "memoria y el sandbox no carga una segunda copia. Esperá a que termine.")
+        engine.load()
+        return engine.status()
+
+    @app.post("/api/playground/unload", dependencies=guarded)
+    def playground_unload() -> dict:
+        return {"freed": free_playground(), **engine.status()}
+
+    @app.post("/api/playground/generate", dependencies=guarded)
+    def playground_generate(body: Generate) -> dict:
+        try:
+            messages = pg.validate_messages(body.messages)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from None
+        max_new = body.max_new_tokens or base.max_new_tokens
+        if not 1 <= max_new <= 8192 or not 1 <= body.top_k <= 20 or not 0 <= body.temperature <= 2 \
+                or not 0 < body.top_p <= 1 or (body.repetition_penalty is not None and not 0.5 <= body.repetition_penalty <= 2) \
+                or (body.sample_top_k is not None and not 0 <= body.sample_top_k <= 1000):
+            raise HTTPException(400, "max_new_tokens 1–8192, top_k 1–20, temperature 0–2, top_p (0, 1], "
+                                     "repetition_penalty 0.5–2, sample_top_k 0–1000")
+        try:
+            out = engine.generate(messages, adapter_ref(body.adapter), max_new_tokens=max_new,
+                                  temperature=body.temperature, top_p=body.top_p, seed=body.seed, top_k=body.top_k,
+                                  repetition_penalty=body.repetition_penalty, sample_top_k=body.sample_top_k)
+        except pg.Busy as e:
+            raise HTTPException(409, str(e)) from None
+        return {**out, "adapter": body.adapter, "max_new_tokens": max_new, "temperature": body.temperature,
+                "top_p": body.top_p, "seed": body.seed}
 
     return app
+
+
+def _alive(pid) -> bool:
+    """En Linux (el pod) se mira /proc; en otros sistemas se confía en que progress.json está fresco."""
+    if not isinstance(pid, int):
+        return True
+    if os.name != "posix":
+        return True
+    return Path(f"/proc/{pid}").exists() if Path("/proc").exists() else True
 
 
 def _rel(p: Path) -> str:

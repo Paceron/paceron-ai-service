@@ -15,6 +15,10 @@
     <button id="btn-connect" type="submit">Conectar</button>
     <button id="btn-disconnect" type="button" hidden>Desconectar</button>
   </form>
+  <nav id="modes" class="modes" hidden>
+    <button type="button" class="mode on" data-mode="train">Entrenamiento</button>
+    <button type="button" class="mode" data-mode="sandbox">Sandbox de prompts</button>
+  </nav>
   <div id="conn-state" class="pill off">sin conexión</div>
   <div id="gpu" class="muted small"></div>
 </header>
@@ -128,10 +132,83 @@ embedder_device: cpu</textarea>
       <div class="form-foot"><button type="submit">Lanzar grilla</button><span id="grid-msg" class="msg"></span></div>
     </form>
   </section>
+
+  <section id="view-sandbox" class="sandbox" hidden>
+    <div class="sb-pick card">
+      <div class="card-head"><h3>Datos de prueba</h3><span id="sb-count" class="muted small"></span></div>
+      <input id="sb-search" type="search" placeholder="Buscar por pregunta, id o fuente…  ( / )" spellcheck="false">
+      <div id="sb-filters" class="chips">
+        <button type="button" class="chip on" data-split="">Todos</button>
+        <button type="button" class="chip" data-split="eval">Apartados</button>
+        <button type="button" class="chip" data-split="train">Entrenamiento</button>
+        <button type="button" class="chip" data-split="sandbox">Casos del sandbox</button>
+      </div>
+      <div id="sb-items" class="sb-items"></div>
+    </div>
+
+    <div class="sb-edit">
+      <div class="card">
+        <div class="card-head">
+          <div><h3 id="sb-title">Elegí un dato de prueba</h3><div id="sb-sub" class="muted small"></div></div>
+          <div class="actions">
+            <button id="sb-restore" type="button" class="small-btn" disabled>Restaurar original</button>
+            <button id="sb-blank" type="button" class="small-btn">Conversación vacía</button>
+          </div>
+        </div>
+        <div id="sb-msgs" class="sb-msgs"></div>
+        <div class="sb-add">
+          <span class="muted small">Agregar mensaje:</span>
+          <button type="button" class="small-btn" data-add="user">+ user</button>
+          <button type="button" class="small-btn" data-add="assistant">+ assistant</button>
+          <button type="button" class="small-btn" data-add="tool">+ tool</button>
+          <button type="button" class="small-btn" data-add="system">+ system</button>
+        </div>
+        <details id="sb-demo-box" class="sb-demo" hidden>
+          <summary>Respuesta de DeepSeek para este punto (referencia)</summary>
+          <pre id="sb-demo"></pre>
+        </details>
+      </div>
+
+      <div class="card sb-run">
+        <div class="sb-model">
+          <span id="sb-model-state" class="pill off">modelo sin cargar</span>
+          <span id="sb-model-name" class="muted small"></span>
+          <button id="sb-load" type="button" class="small-btn">Cargar modelo</button>
+          <button id="sb-unload" type="button" class="small-btn" hidden>Liberar memoria</button>
+        </div>
+        <div id="sb-model-msg" class="muted small"></div>
+        <div class="sb-params">
+          <label>Modelo <select id="sb-adapter"><option value="">Qwen base</option></select></label>
+          <label>Máx. tokens <input id="sb-max" type="number" min="1" max="8192"></label>
+          <label>Temperatura <input id="sb-temp" type="number" min="0" max="2" step="0.1" value="0"></label>
+          <label>top_p <input id="sb-topp" type="number" min="0.01" max="1" step="0.05" value="1"></label>
+          <label>Semilla <input id="sb-seed" type="number" value="0"></label>
+          <label>Penalización por repetición <input id="sb-rep" type="number" min="0.5" max="2" step="0.01" placeholder="la del modelo"></label>
+          <label>top_k del muestreo <input id="sb-stk" type="number" min="0" max="1000" placeholder="el del modelo"></label>
+          <label>Alternativas a mostrar <input id="sb-topk" type="number" min="1" max="20" value="10"></label>
+        </div>
+        <p id="sb-defaults-note" class="muted small"></p>
+        <div class="form-foot">
+          <button id="sb-go" type="button" class="primary" disabled>Generar</button>
+          <span class="muted small">Ctrl + Enter</span>
+          <span id="sb-go-msg" class="msg"></span>
+        </div>
+      </div>
+    </div>
+
+    <div class="sb-out">
+      <div class="card-head sb-out-head">
+        <h3>Lanzamientos</h3>
+        <button id="sb-export" type="button" class="small-btn" hidden>Descargar JSON</button>
+      </div>
+      <div id="sb-launches"><div class="empty">Cada generación aparece acá. Tocá un token para ver las 10 opciones que tenía el modelo en ese lugar.</div></div>
+    </div>
+  </section>
 </main>
 
 <div id="tooltip" class="tooltip" hidden></div>
 <script src="charts.js"></script>
 <script src="app.js"></script>
+<script src="sandbox.js"></script>
 </body>
 </html>

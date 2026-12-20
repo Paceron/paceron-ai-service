@@ -60,9 +60,11 @@ async function connect(e) {
   $("#app").hidden = false;
   $("#btn-connect").hidden = true;
   $("#btn-disconnect").hidden = false;
+  $("#modes").hidden = false;
   setConn("on", "conectado");
   renderRuns();
-  if (!S.sel && S.runs.length) select(S.runs[0].kind === "grid" ? { kind: "grid", name: S.runs[0].name } : { kind: "run", name: S.runs[0].name });
+  if (!$("#view-sandbox").hidden) startStream();
+  else if (!S.sel && S.runs.length) select(S.runs[0].kind === "grid" ? { kind: "grid", name: S.runs[0].name } : { kind: "run", name: S.runs[0].name });
   else startStream();
   pollGpu();
 }
@@ -74,6 +76,7 @@ function disconnect() {
   S.token = ""; $("#api-token").value = "";
   $("#app").hidden = true; $("#hint").hidden = false;
   $("#btn-connect").hidden = false; $("#btn-disconnect").hidden = true;
+  $("#modes").hidden = true;
   setConn("off", "sin conexión");
 }
 
@@ -159,10 +162,14 @@ function renderRuns() {
 }
 
 function show(view) {
-  for (const v of ["#view-run", "#view-grid", "#view-launch"]) $(v).hidden = v !== view;
+  for (const v of ["#view-run", "#view-grid", "#view-launch", "#view-sandbox"]) $(v).hidden = v !== view;
+  const sb = view === "#view-sandbox";
+  $("#app").classList.toggle("sb-mode", sb);
+  document.querySelectorAll(".mode").forEach((b) => b.classList.toggle("on", (b.dataset.mode === "sandbox") === sb));
 }
 
 function select(sel) {
+  if (!sel) { show("#view-run"); return; }
   S.sel = sel; S.detail = null; S.segStep = null;
   renderRuns();
   if (sel.kind === "run") {
