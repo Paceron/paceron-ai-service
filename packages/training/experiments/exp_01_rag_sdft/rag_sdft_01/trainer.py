@@ -165,6 +165,8 @@ class SDFTTrainer:
         self.a.use("default")
         self.model.eval()
         kwargs = sampling_kwargs(self.cfg.gen_temperature, self.cfg.gen_top_p) if sample else sampling_kwargs(0.0)
+        if self.cfg.gen_prefill_chunk:  # el prompt de a partes: el pico de VRAM de la tanda baja ~1/3
+            kwargs["prefill_chunk_size"] = self.cfg.gen_prefill_chunk
         pad = self.tok.pad_token_id
         stops = set(self.stop_ids)
         flat = [p.view(-1) for p in prompts]

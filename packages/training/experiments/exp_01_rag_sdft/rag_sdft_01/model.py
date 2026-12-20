@@ -41,14 +41,32 @@ def load_backbone(cfg: Config):
     if not cfg.load_in_4bit:
         model.to(cfg.device)
     if cfg.load_in_4bit:
-        from peft import prepare_model_for_kbit_training
-
-        model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=cfg.gradient_checkpointing)
+        # No usamos prepare_model_for_kbit_training de PEFT: pasa a float32 todo lo no cuantizado. En el
+        # 7B eso es embed_tokens + lm_head (+2.2 GB) y, como el embedding sale en float32, TODAS las
+        # activaciones viajan en float32 por las 28 capas: el doble de VRAM al procesar el prompt (una
+        # tanda de 8 × 3.3k tokens pasaba de 8 a 20.7 GB). Medido en la A5000 del pod.
+        for p in model.parameters():
+            p.requires_grad_(False)
+        fp32_lm_head(model)
     if cfg.gradient_checkpointing:
         model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
         model.enable_input_require_grads()
     model.config.use_cache = False
     return model, tokenizer
+
+
+def fp32_lm_head(model) -> bool:
+    """Solo el lm_head en float32: los logits (y de ahí las KL) salen con precisión completa, sin
+    arrastrar activaciones en float32 por todo el modelo. En bf16 la resolución de un logit de ~20 es
+    0.125, demasiado gruesa para la KL. Con logits_to_keep se aplica a pocas posiciones, así que el
+    costo es solo su peso (+1.1 GB en el 7B). Si está atado al embedding (Qwen 0.5B) no se toca.
+    Devuelve si lo pasó a float32."""
+    head, emb = model.get_output_embeddings(), model.get_input_embeddings()
+    if head is None or emb is None or head.weight is emb.weight or head.weight.dtype == torch.float32:
+        return False
+    head.float()
+    head.register_forward_pre_hook(lambda mod, args: (args[0].to(mod.weight.dtype), *args[1:]))
+    return True
 
 
 def stop_token_ids(model, tokenizer) -> list[int]:

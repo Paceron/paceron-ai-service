@@ -109,7 +109,8 @@ def _batch_trainer(outputs, gen_batch_size=0, gen_batch_tokens=0):
     from rag_sdft_01.config import Config
 
     t = SDFTTrainer.__new__(SDFTTrainer)
-    t.cfg = Config(gen_batch_size=gen_batch_size, gen_batch_tokens=gen_batch_tokens, max_new_tokens=8, max_model_len=64)
+    t.cfg = Config(gen_batch_size=gen_batch_size, gen_batch_tokens=gen_batch_tokens, gen_prefill_chunk=0,
+                   max_new_tokens=8, max_model_len=64)
     t.a, t.model, t.stop_ids = SimpleNamespace(use=lambda name: None), BatchModel(outputs), [2, 9]
     t.tok = SimpleNamespace(pad_token_id=9)  # en Qwen el pad (<|endoftext|>) también es un stop
     t.device = "cpu"
@@ -162,6 +163,20 @@ def test_generate_batch_respects_the_token_cap_and_keeps_the_order():
     assert [c["input_ids"].tolist() for c in t.model.calls] == [[[2, 2, 3], [2, 2, 4]], [[1]]]
     assert [g.tolist() for g in gens] == [[5, 2], [6, 2], [7, 2]]
     assert t.last_gen_chunks == [2, 1]
+
+
+def test_generate_batch_processes_the_prompt_in_chunks_only_if_asked():
+    import torch
+
+    from rag_sdft_01.config import Config
+
+    t = _batch_trainer([[5, 2], [6, 2]])
+    t.generate_batch([torch.tensor([[1]])], sample=False, max_new_tokens=4)
+    assert "prefill_chunk_size" not in t.model.calls[-1]  # el helper de los tests lo deja en 0
+    t.cfg.gen_prefill_chunk = 1024
+    t.generate_batch([torch.tensor([[1]])], sample=False, max_new_tokens=4)
+    assert t.model.calls[-1]["prefill_chunk_size"] == 1024
+    assert Config().gen_prefill_chunk == 1024 and Config().gen_batch_tokens == 65536
 
 
 def test_train_step_generates_the_whole_batch_at_once(monkeypatch):

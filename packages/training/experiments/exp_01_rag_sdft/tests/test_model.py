@@ -121,3 +121,28 @@ def test_sampling_kwargs_ignore_the_models_generation_config(temperature):
         expected = logits if temperature <= 0 else logits / temperature
         # Sin penalización por repetición y sin top_k: los scores son los logits (escalados por la temperatura).
         assert torch.allclose(scores, expected, atol=1e-5)
+
+
+def test_only_the_lm_head_goes_to_float32_and_it_takes_bf16_inputs():
+    from rag_sdft_01.model import fp32_lm_head
+
+    class Tiny(torch.nn.Module):
+        def __init__(self, tied):
+            super().__init__()
+            self.emb = torch.nn.Embedding(10, 4).to(torch.bfloat16)
+            self.head = torch.nn.Linear(4, 10, bias=False).to(torch.bfloat16)
+            if tied:
+                self.head.weight = self.emb.weight
+
+        def get_input_embeddings(self):
+            return self.emb
+
+        def get_output_embeddings(self):
+            return self.head
+
+    m = Tiny(tied=False)
+    assert fp32_lm_head(m) is True
+    assert m.head.weight.dtype == torch.float32 and m.emb.weight.dtype == torch.bfloat16
+    assert m.head(m.emb(torch.tensor([1, 2]))).dtype == torch.float32  # entra en bf16, los logits salen en fp32
+    tied = Tiny(tied=True)
+    assert fp32_lm_head(tied) is False and tied.emb.weight.dtype == torch.bfloat16  # atado: no se toca

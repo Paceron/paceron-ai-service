@@ -66,10 +66,14 @@ class Config:
     gen_top_p: float = 0.9
     # Generaciones juntas en un mismo generate (los ejercicios de un paso, o de la evaluación). Se
     # ordenan por largo y se arman tandas con dos topes: filas (0 = sin tope) y tokens de caché KV,
-    # filas × (prompt más largo + max_new_tokens) (0 = sin tope). 32768 ≈ 1.9 GB de KV en el 7B;
-    # con prompts de ~3k tokens entran ~8 por tanda. Bajalo si la generación se queda sin VRAM.
+    # filas × (prompt más largo + max_new_tokens) (0 = sin tope). 65536 ≈ 3.7 GB de KV en el 7B;
+    # con prompts de ~3k tokens entran los 10 ejercicios de un paso. Bajalo si se queda sin VRAM.
     gen_batch_size: int = 0
-    gen_batch_tokens: int = 32768
+    gen_batch_tokens: int = 65536
+    # El prompt de la tanda se procesa de a este número de posiciones (prefill por partes): el pico de
+    # VRAM al generar 8 × 3.3k tokens baja de 15.7 a 10.6 GB, sin generar más lento. Con relleno a la
+    # izquierda cambia apenas la numérica (como juntar en batch). 0 = todo el prompt de una vez.
+    gen_prefill_chunk: int = 1024
     demo_placement: str = "extra_user"  # extra_user | system
     segment_weights: dict[str, float] = field(default_factory=lambda: {s: 1.0 for s in SEGMENTS})
     num_loss_tokens_to_skip: int = 0

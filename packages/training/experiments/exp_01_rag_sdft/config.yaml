@@ -41,7 +41,8 @@ teacher_extra_tokens: 2048
 gen_temperature: 0.7      # sampling on-policy al entrenar; en la evaluación se genera greedy como el agente
 gen_top_p: 0.9
 gen_batch_size: 0         # tope de generaciones juntas en un generate (0 = sin tope de filas)
-gen_batch_tokens: 32768   # tope por tanda: filas × (prompt más largo + max_new_tokens); 0 = sin tope
+gen_batch_tokens: 65536   # tope por tanda: filas × (prompt más largo + max_new_tokens); 0 = sin tope
+gen_prefill_chunk: 1024   # el prompt se procesa de a 1024 posiciones (menos VRAM); 0 = de una vez
 demo_placement: extra_user
 
 # Máscara de la pérdida por segmento del mensaje (0 = no entrena esa parte).
