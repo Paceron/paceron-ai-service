@@ -171,7 +171,7 @@ function renderRuns() {
 }
 
 function show(view) {
-  for (const v of ["#view-run", "#view-grid", "#view-launch", "#view-sandbox"]) $(v).hidden = v !== view;
+  for (const v of ["#view-run", "#view-grid", "#view-launch", "#view-sandbox", "#view-report"]) $(v).hidden = v !== view;
   const sb = view === "#view-sandbox";
   $("#app").classList.toggle("sb-mode", sb);
   document.querySelectorAll(".mode").forEach((b) => b.classList.toggle("on", (b.dataset.mode === "sandbox") === sb));
@@ -259,13 +259,35 @@ async function loadLog() {
   } catch (err) { $("#log-path").textContent = err.message; }
 }
 
-async function openHtml(path) {
-  const w = window.open("", "_blank");  // se abre ya, si no el navegador lo bloquea por venir de un await
+// Reportes (explorador de tokens, comparación de la grilla) dentro de la página, en un iframe aislado.
+// Antes se abrían en una pestaña nueva con un blob: el navegador integrado bloquea esa ventana y no
+// muestra archivos armados en el momento, así que el botón parecía no hacer nada.
+const R = { path: null, back: "#view-run" };
+
+async function openHtml(path, title) {
+  R.path = path;
+  R.back = S.sel && S.sel.kind === "grid" ? "#view-grid" : "#view-run";
+  $("#report-title").textContent = title;
+  show("#view-report");
+  await loadReport();
+}
+
+async function loadReport() {
+  const path = R.path;
+  const sub = $("#report-sub"), frame = $("#report-frame"), btn = $("#btn-report-reload");
+  const live = S.detail && !isFinal(S.detail.status);
+  sub.textContent = live ? "armando con lo que hay hasta ahora…" : "cargando…";
+  btn.disabled = true;
+  const t0 = performance.now();
   try {
-    const blob = await (await api(path)).blob();
-    const url = URL.createObjectURL(new Blob([blob], { type: "text/html" }));
-    if (w) w.location = url; else window.location = url;
-  } catch (err) { if (w) w.close(); alert(err.message); }
+    const html = await (await api(path)).text();
+    if (R.path !== path) return;  // mientras tanto se pidió otro
+    frame.srcdoc = html;
+    const kb = Math.round(html.length / 1024), s = ((performance.now() - t0) / 1000).toFixed(1);
+    sub.textContent = `${kb} KB · ${s} s` + (live ? ` · la corrida sigue: "Actualizar" lo rearma con lo nuevo` : "");
+  } catch (err) {
+    if (R.path === path) sub.textContent = `No se pudo abrir: ${err.message}`;
+  } finally { btn.disabled = false; }
 }
 
 async function download() {
@@ -408,8 +430,10 @@ $("#connect").addEventListener("submit", connect);
 $("#btn-disconnect").addEventListener("click", disconnect);
 $("#btn-new").addEventListener("click", openLaunch);
 $("#btn-download").addEventListener("click", download);
-$("#btn-report").addEventListener("click", () => S.sel && openHtml(`/api/runs/${enc(S.sel.name)}/report`));
-$("#btn-grid-report").addEventListener("click", () => S.sel && openHtml(`/api/grids/${enc(S.sel.name)}/report`));
+$("#btn-report").addEventListener("click", () => S.sel && openHtml(`/api/runs/${enc(S.sel.name)}/report`, `Explorador de tokens · ${S.sel.name}`));
+$("#btn-grid-report").addEventListener("click", () => S.sel && openHtml(`/api/grids/${enc(S.sel.name)}/report`, `Comparación de la grilla · ${S.sel.name}`));
+$("#btn-report-reload").addEventListener("click", () => R.path && loadReport());
+$("#btn-report-back").addEventListener("click", () => { R.path = null; $("#report-frame").srcdoc = ""; show(R.back); });
 $("#btn-cancel").addEventListener("click", async () => {
   if (!S.sel || S.sel.kind !== "run") return;
   const name = S.sel.name;

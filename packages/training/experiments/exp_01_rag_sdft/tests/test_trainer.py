@@ -93,20 +93,23 @@ class BatchModel:
 
         self.calls.append(kw)
         ids = kw["input_ids"]
-        rows = [self.outputs.pop(0) for _ in range(ids.shape[0])]
+        if isinstance(self.outputs, dict):  # la salida depende del prompt (su último token): prueba el reordenamiento
+            rows = [self.outputs[int(r[-1])] for r in ids]
+        else:
+            rows = [self.outputs.pop(0) for _ in range(ids.shape[0])]
         width = max(len(r) for r in rows)
         pad = kw["pad_token_id"]
         new = torch.tensor([r + [pad] * (width - len(r)) for r in rows], dtype=torch.long)
         return torch.cat([ids, new], dim=1)
 
 
-def _batch_trainer(outputs, gen_batch_size=0):
+def _batch_trainer(outputs, gen_batch_size=0, gen_batch_tokens=0):
     from types import SimpleNamespace
 
     from rag_sdft_01.config import Config
 
     t = SDFTTrainer.__new__(SDFTTrainer)
-    t.cfg = Config(gen_batch_size=gen_batch_size, max_new_tokens=8, max_model_len=64)
+    t.cfg = Config(gen_batch_size=gen_batch_size, gen_batch_tokens=gen_batch_tokens, max_new_tokens=8, max_model_len=64)
     t.a, t.model, t.stop_ids = SimpleNamespace(use=lambda name: None), BatchModel(outputs), [2, 9]
     t.tok = SimpleNamespace(pad_token_id=9)  # en Qwen el pad (<|endoftext|>) también es un stop
     t.device = "cpu"
@@ -116,14 +119,16 @@ def _batch_trainer(outputs, gen_batch_size=0):
 def test_generate_batch_left_pads_and_cuts_each_row_at_its_first_stop():
     import torch
 
-    t = _batch_trainer([[5, 2], [7, 8, 6, 6], [4, 9]])
-    prompts = [torch.tensor([[1, 1, 1]]), torch.tensor([[3]]), torch.tensor([[1, 3]])]
+    t = _batch_trainer({1: [5, 2], 3: [7, 8, 6, 6], 4: [4, 9]})
+    prompts = [torch.tensor([[1, 1, 1]]), torch.tensor([[3]]), torch.tensor([[1, 4]])]
     gens = t.generate_batch(prompts, sample=True, max_new_tokens=4)
     call = t.model.calls[0]
     assert len(t.model.calls) == 1  # una sola llamada para todo el paso
-    assert call["input_ids"].tolist() == [[1, 1, 1], [9, 9, 3], [9, 1, 3]]  # padding a la izquierda
-    assert call["attention_mask"].tolist() == [[1, 1, 1], [0, 0, 1], [0, 1, 1]]
-    assert [g.tolist() for g in gens] == [[5, 2], [7, 8, 6, 6], [4, 9]]  # sin el relleno de las que terminaron antes
+    # Ordenados de más largo a más corto, con padding a la izquierda.
+    assert call["input_ids"].tolist() == [[1, 1, 1], [9, 1, 4], [9, 9, 3]]
+    assert call["attention_mask"].tolist() == [[1, 1, 1], [0, 1, 1], [0, 0, 1]]
+    # Vuelven en el orden de los prompts, sin el relleno de las que terminaron antes.
+    assert [g.tolist() for g in gens] == [[5, 2], [7, 8, 6, 6], [4, 9]]
 
 
 def test_generate_batch_splits_in_chunks_of_gen_batch_size():
@@ -133,6 +138,30 @@ def test_generate_batch_splits_in_chunks_of_gen_batch_size():
     gens = t.generate_batch([torch.tensor([[1]])] * 3, sample=False, max_new_tokens=4)
     assert [c["input_ids"].shape[0] for c in t.model.calls] == [2, 1]
     assert [g.tolist() for g in gens] == [[5, 2], [6, 2], [7, 2]]
+
+
+def test_plan_chunks_groups_by_length_under_the_token_cap():
+    from rag_sdft_01.trainer import plan_chunks
+
+    lengths = [3000, 1500, 2900, 1450, 3100]
+    # tope 3 × (3100 + 1000): entran los tres largos juntos; los cortos, en otra tanda
+    assert plan_chunks(lengths, max_rows=0, max_tokens=3 * 4100, new_tokens=1000) == [[4, 0, 2], [1, 3]]
+    assert plan_chunks(lengths, max_rows=0, max_tokens=0, new_tokens=1000) == [[4, 0, 2, 1, 3]]  # sin tope
+    assert plan_chunks(lengths, max_rows=2, max_tokens=0, new_tokens=1000) == [[4, 0], [2, 1], [3]]
+    # un prompt que ya solo pasa el tope va igual, en su propia tanda
+    assert plan_chunks([9000, 100], max_rows=0, max_tokens=5000, new_tokens=0) == [[0], [1]]
+    assert plan_chunks([], max_rows=0, max_tokens=100, new_tokens=0) == []
+
+
+def test_generate_batch_respects_the_token_cap_and_keeps_the_order():
+    import torch
+
+    t = _batch_trainer({1: [5, 2], 3: [6, 2], 4: [7, 2]}, gen_batch_tokens=2 * (3 + 4))
+    prompts = [torch.tensor([[1]]), torch.tensor([[2, 2, 3]]), torch.tensor([[2, 2, 4]])]
+    gens = t.generate_batch(prompts, sample=False, max_new_tokens=4)
+    assert [c["input_ids"].tolist() for c in t.model.calls] == [[[2, 2, 3], [2, 2, 4]], [[1]]]
+    assert [g.tolist() for g in gens] == [[5, 2], [6, 2], [7, 2]]
+    assert t.last_gen_chunks == [2, 1]
 
 
 def test_train_step_generates_the_whole_batch_at_once(monkeypatch):

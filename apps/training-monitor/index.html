@@ -105,6 +105,20 @@
     <div id="grid-runs" class="card"></div>
   </section>
 
+  <!-- Explorador de tokens / comparación de la grilla: dentro de la página, no en una pestaña nueva
+       (el navegador integrado bloquea las ventanas emergentes y no muestra archivos armados en el momento). -->
+  <section id="view-report" class="content report-view" hidden>
+    <div class="run-head">
+      <div><h1 id="report-title"></h1><div id="report-sub" class="muted"></div></div>
+      <div class="actions">
+        <button id="btn-report-reload" type="button">Actualizar</button>
+        <button id="btn-report-back" type="button">Volver</button>
+      </div>
+    </div>
+    <!-- sandbox sin allow-same-origin: el reporte corre aislado, no ve el token de esta pestaña -->
+    <iframe id="report-frame" class="report-frame" sandbox="allow-scripts allow-downloads" title="Reporte"></iframe>
+  </section>
+
   <section id="view-launch" class="content" hidden>
     <h1>Lanzar</h1>
     <div class="tabs">

@@ -77,6 +77,9 @@ main { display: grid; grid-template-columns: 300px minmax(0, 1fr); min-height: c
 .mini-bar.done > div { background: var(--good); }
 .mini-bar.cancelled > div, .bar-fill.cancelled { background: var(--muted); }
 .mini-bar.failed > div, .bar-fill.failed { background: var(--bad); }
+.report-view { display: flex; flex-direction: column; min-height: 0; }
+.report-view[hidden] { display: none !important; }
+.report-frame { flex: 1; width: 100%; min-height: 75vh; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
 .run-item .meta.failed, #run-progress .failed { color: var(--bad); }
 button.danger { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 45%, transparent); }
 button.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--bad) 12%, transparent); }

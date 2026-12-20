@@ -2,8 +2,8 @@
 
 Un paso:
 1. Para cada ejercicio del batch, el student genera UN mensaje (thinking + tool_call) viendo solo el
-   prefijo de la conversación (sampling, temperatura 0.7, top-p 0.9). Todos los ejercicios del paso
-   se generan juntos en un mismo generate (padding a la izquierda; ver `gen_batch_size`).
+   prefijo de la conversación (sampling, temperatura 0.7, top-p 0.9). Los ejercicios del paso se
+   generan juntos, en tandas ordenadas por largo y con tope de memoria (`plan_chunks`).
 2. Esos mismos tokens se puntúan con el student (con gradiente) y con el teacher (sin gradiente),
    que además ve la demostración de DeepSeek para ese ejercicio.
 3. Pérdida por token según `loss` (por defecto la KL simétrica: mitad forward, mitad reverse),
@@ -32,7 +32,41 @@ from .segments import segment_tokens, token_bytes, token_texts
 
 
 def _vram_gb() -> float | None:
+    """Pico de VRAM ocupada por tensores desde el último reset (se resetea en cada fase del paso)."""
     return round(torch.cuda.max_memory_allocated() / 1e9, 2) if torch.cuda.is_available() else None
+
+
+def _vram_phase_start() -> None:
+    """Suelta la caché de PyTorch y arranca a medir el pico de nuevo. Sin esto, nvidia-smi muestra lo que
+    PyTorch se guardó para reusar (después de un pico se queda con casi toda la GPU) y el pico del log
+    es el máximo desde que arrancó el proceso, no el de este paso."""
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+        torch.cuda.reset_peak_memory_stats()
+
+
+def plan_chunks(lengths: list[int], *, max_rows: int, max_tokens: int, new_tokens: int) -> list[list[int]]:
+    """Agrupa prompts en tandas para generar juntos. Devuelve índices (del orden original) por tanda.
+
+    Se ordenan de más largo a más corto: en una tanda todas las filas se rellenan hasta el prompt más
+    largo, así que juntar largos con cortos desperdicia memoria en relleno. El costo de una tanda es lo
+    que ocupa su caché KV al final: filas × (prompt más largo + new_tokens) ≤ max_tokens (0 = sin tope).
+    Una tanda tiene al menos un prompt, aunque solo él ya pase el tope. max_rows 0 = sin tope de filas.
+    """
+    order = sorted(range(len(lengths)), key=lambda i: -lengths[i])
+    chunks: list[list[int]] = []
+    for i in order:
+        cur = chunks[-1] if chunks else None
+        if cur is not None:
+            rows = len(cur) + 1
+            width = lengths[cur[0]] + new_tokens  # el primero es el más largo de la tanda
+            fits_rows = not max_rows or rows <= max_rows
+            fits_tokens = not max_tokens or rows * width <= max_tokens
+            if fits_rows and fits_tokens:
+                cur.append(i)
+                continue
+        chunks.append([i])
+    return chunks
 
 
 class SDFTTrainer:
@@ -119,22 +153,27 @@ class SDFTTrainer:
 
     @torch.no_grad()
     def generate_batch(self, prompts: list[torch.Tensor], *, sample: bool, max_new_tokens: int) -> list[torch.Tensor]:
-        """Genera para varios prompts (cada uno (1, L)) en tandas de `gen_batch_size` (0 = todos juntos).
+        """Genera para varios prompts (cada uno (1, L)) en tandas (`plan_chunks`): ordenados por largo, con
+        tope de filas (`gen_batch_size`, 0 = sin tope) y de tokens de caché KV (`gen_batch_tokens`).
 
         La decodificación está limitada por la memoria, no por el cómputo: N secuencias juntas tardan casi
         lo mismo que una. Padding a la izquierda con máscara de atención (las posiciones salen de la
         máscara, así que cada fila ve lo mismo que si fuera sola). Cada fila se corta en su primer token
         de parada, incluido, como en una generación individual; sin parada, llegó a max_new_tokens.
+        Devuelve las generaciones en el orden de `prompts`.
         """
         self.a.use("default")
         self.model.eval()
         kwargs = sampling_kwargs(self.cfg.gen_temperature, self.cfg.gen_top_p) if sample else sampling_kwargs(0.0)
-        size = self.cfg.gen_batch_size or len(prompts)
         pad = self.tok.pad_token_id
         stops = set(self.stop_ids)
-        out: list[torch.Tensor] = []
-        for i in range(0, len(prompts), size):
-            chunk = [p.view(-1) for p in prompts[i:i + size]]
+        flat = [p.view(-1) for p in prompts]
+        plan = plan_chunks([int(p.shape[0]) for p in flat], max_rows=self.cfg.gen_batch_size,
+                           max_tokens=self.cfg.gen_batch_tokens, new_tokens=max_new_tokens)
+        self.last_gen_chunks = [len(c) for c in plan]
+        out: list[torch.Tensor | None] = [None] * len(flat)
+        for idx in plan:
+            chunk = [flat[k] for k in idx]
             width = max(int(p.shape[0]) for p in chunk)
             ids = torch.full((len(chunk), width), pad, dtype=torch.long, device=chunk[0].device)
             mask = torch.zeros_like(ids)
@@ -145,10 +184,11 @@ class SDFTTrainer:
                 input_ids=ids, attention_mask=mask, max_new_tokens=max_new_tokens,
                 eos_token_id=self.stop_ids, pad_token_id=pad, use_cache=True, **kwargs,
             )[:, width:].detach()
-            for row in gen:
+            for k, row in zip(idx, gen):
                 toks = row.tolist()
-                end = next((k + 1 for k, t in enumerate(toks) if t in stops), len(toks))
-                out.append(row[:end])
+                end = next((j + 1 for j, t in enumerate(toks) if t in stops), len(toks))
+                out[k] = row[:end]
+            del gen, ids, mask  # que la caché KV de esta tanda no conviva con la de la siguiente
         return out
 
     def _logits(self, prompt_ids: torch.Tensor, gen_ids: torch.Tensor) -> torch.Tensor:
@@ -244,10 +284,14 @@ class SDFTTrainer:
                 continue
             todo.append((ex, prompt_ids))
         self.check_cancel()
-        self._step_detail(f"generando {len(todo)} ejercicios juntos")
+        self._step_detail(f"generando {len(todo)} ejercicios")
         fp0 = self.a.fingerprint()
+        self.last_gen_chunks = []
+        _vram_phase_start()
         gens = self.generate_batch([p for _, p in todo], sample=True, max_new_tokens=cfg.max_new_tokens) if todo else []
         assert self.a.fingerprint() == fp0, "ON-POLICY VIOLADO: cambiaron los pesos durante la generación"
+        vram_gen = _vram_gb()
+        _vram_phase_start()
         t_gen = time.time()
         for k, ((ex, prompt_ids), gen_ids) in enumerate(zip(todo, gens), 1):
             self.check_cancel()
@@ -274,8 +318,8 @@ class SDFTTrainer:
         # EMA del teacher DESPUÉS del paso del optimizador, para que siga los pesos ya actualizados.
         self.a.ema_update(cfg.ema_decay)
         self.step += 1
-        if self.device.startswith("cuda") and self.step % 10 == 0:
-            torch.cuda.empty_cache()
+        vram_grade = _vram_gb()
+        _vram_phase_start()  # suelta lo reservado: la GPU queda con lo que de verdad se usa entre pasos
 
         seg_kl, seg_rkl, seg_n = defaultdict(float), defaultdict(float), Counter()
         seg_part: dict[str, defaultdict] = defaultdict(lambda: defaultdict(float))
@@ -312,7 +356,11 @@ class SDFTTrainer:
             "gen_tokens_mean": round(sum(int(g.shape[0]) for g in gens) / len(gens), 1) if gens else None,
             "truncated": sum(1 for r in records if r.get("truncated")),
             "gradient_checkpointing": self.checkpointing,
-            "seconds": round(time.time() - t0, 2), "vram_max_gb": _vram_gb(),
+            "gen_chunks": list(getattr(self, "last_gen_chunks", [])),  # ejercicios por tanda de generación
+            "seconds": round(time.time() - t0, 2),
+            # Picos de VRAM de este paso (no desde que arrancó el proceso): generar y puntuar + backward.
+            "vram_gen_gb": vram_gen, "vram_grade_gb": vram_grade,
+            "vram_max_gb": max((v for v in (vram_gen, vram_grade) if v is not None), default=None),
         }
 
     # -- evaluación -------------------------------------------------------------------------
@@ -328,7 +376,7 @@ class SDFTTrainer:
             if prompt_ids.shape[1] <= self.cfg.prompt_budget:
                 prompts[ex["id"]] = prompt_ids
         self.check_cancel()
-        # Greedy, todos juntos (en tandas de gen_batch_size); después se puntúa de a uno.
+        # Greedy, juntos (en tandas, ver plan_chunks); después se puntúa de a uno.
         gens = dict(zip(prompts, self.generate_batch(list(prompts.values()), sample=False,
                                                      max_new_tokens=self.cfg.max_new_tokens))) if prompts else {}
         for k, ex in enumerate(items, 1):
@@ -465,8 +513,9 @@ def print_step(m: dict, total: int) -> None:
     print(f"[paso {m['step']:>4}/{total}] loss={_fmt(m['loss'])} ({parts}) KL={_fmt(m['kl_mean'])} "
           f"KLr={_fmt(m.get('rkl_mean'))} | KL por segmento: {segs} | "
           f"válidos {m['valid']}/{m['batch']} lr={m['lr']:.2e} |g|={_fmt(m['grad_norm'], 3)} "
-          f"{m['seconds']}s (generar {m.get('gen_seconds')}s, puntuar {m.get('grade_seconds')}s, "
-          f"~{m.get('gen_tokens_mean')} tokens, {m.get('truncated')} cortadas) VRAM={m['vram_max_gb']}GB", flush=True)
+          f"{m['seconds']}s (generar {m.get('gen_seconds')}s en tandas {m.get('gen_chunks')}, "
+          f"puntuar {m.get('grade_seconds')}s, ~{m.get('gen_tokens_mean')} tokens, {m.get('truncated')} cortadas) "
+          f"VRAM generar={m.get('vram_gen_gb')}GB puntuar={m.get('vram_grade_gb')}GB", flush=True)
 
 
 def print_eval(s: dict) -> None:
