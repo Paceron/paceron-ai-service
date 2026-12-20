@@ -148,6 +148,7 @@ def test_train_step_generates_the_whole_batch_at_once(monkeypatch):
     from pathlib import Path
 
     t.device, t.step, t.skipped, t.run_dir = "cpu", 0, Counter(), Path("no-se-escribe")
+    t.checkpointing = True
     w = torch.nn.Parameter(torch.ones(1))
     t.a = SimpleNamespace(fingerprint=lambda: 0, trainable_parameters=lambda: [w], ema_update=lambda d: None,
                           b_norms=lambda: {})
@@ -179,6 +180,62 @@ def test_train_step_generates_the_whole_batch_at_once(monkeypatch):
     assert m["valid"] == 2 and m["skipped_total"] == {"empty_generation": 1}
     assert m["gen_tokens_mean"] == 1.3 and m["truncated"] == 1  # promedio de todo lo generado (lo que cuesta tiempo)
     assert m["gen_seconds"] >= 0 and m["grade_seconds"] >= 0
+
+
+def _oom_trainer(checkpointing, device="cuda"):
+    t = SDFTTrainer.__new__(SDFTTrainer)
+    t.checkpointing, t.device, calls = checkpointing, device, []
+    t.enable_checkpointing = lambda: (calls.append("ckpt"), setattr(t, "checkpointing", True))
+
+    def grade(ex, prompt_ids, gen_ids, *, kind, with_grad):
+        import torch
+
+        calls.append(("grade", t.checkpointing))
+        if not t.checkpointing:
+            raise torch.OutOfMemoryError("CUDA out of memory")
+        return "loss", "record"
+
+    t.grade = grade
+    return t, calls
+
+
+def test_out_of_memory_without_checkpointing_turns_it_on_and_retries(monkeypatch):
+    import torch
+
+    monkeypatch.setattr(torch.cuda, "empty_cache", lambda: None)
+    t, calls = _oom_trainer(checkpointing=False)
+    assert t.grade_train({"id": "x"}, torch.ones(1, 3), torch.ones(2)) == ("loss", "record")
+    assert calls == [("grade", False), "ckpt", ("grade", True)]
+    assert t.checkpointing  # queda prendido para el resto de la corrida
+
+
+def test_out_of_memory_with_checkpointing_already_on_is_raised():
+    import pytest
+    import torch
+
+    t, _ = _oom_trainer(checkpointing=True)
+    t.grade = lambda *a, **k: (_ for _ in ()).throw(torch.OutOfMemoryError("CUDA out of memory"))
+    with pytest.raises(torch.OutOfMemoryError):
+        t.grade_train({"id": "x"}, torch.ones(1, 3), torch.ones(2))
+
+
+def test_logits_only_asks_for_the_generated_positions():
+    from types import SimpleNamespace
+
+    import torch
+
+    seen = {}
+
+    def model(input_ids, attention_mask, use_cache, logits_to_keep):
+        seen["keep"], seen["len"] = logits_to_keep, input_ids.shape[1]
+        pos = torch.arange(input_ids.shape[1] - logits_to_keep, input_ids.shape[1], dtype=torch.float)
+        return SimpleNamespace(logits=pos.view(1, -1, 1))  # el "logit" es la posición que lo predice
+
+    t = SDFTTrainer.__new__(SDFTTrainer)
+    t.model = model
+    out = t._logits(torch.tensor([[1, 1, 1, 1]]), torch.tensor([7, 8, 9]))
+    assert seen == {"keep": 4, "len": 7}
+    assert out.view(-1).tolist() == [3.0, 4.0, 5.0]  # posiciones p-1 .. p+n-2, como antes
 
 
 def test_generate_turns_off_qwen_sampling_defaults():

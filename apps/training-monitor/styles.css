@@ -76,6 +76,8 @@ main { display: grid; grid-template-columns: 300px minmax(0, 1fr); min-height: c
 .mini-bar > div { height: 100%; background: var(--accent); }
 .mini-bar.done > div { background: var(--good); }
 .mini-bar.cancelled > div, .bar-fill.cancelled { background: var(--muted); }
+.mini-bar.failed > div, .bar-fill.failed { background: var(--bad); }
+.run-item .meta.failed, #run-progress .failed { color: var(--bad); }
 button.danger { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 45%, transparent); }
 button.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--bad) 12%, transparent); }
 

@@ -46,6 +46,7 @@ class SDFTTrainer:
         self.run_dir = run_dir
         self.report_fn = report_fn
         self.device = cfg.device
+        self.checkpointing = bool(cfg.gradient_checkpointing)  # se prende solo si falta VRAM (grade_train)
         params = adapters.trainable_parameters()
         self.optimizer = self._optimizer(params)
         self.scheduler = get_linear_schedule_with_warmup(self.optimizer, cfg.warmup_steps, max(cfg.steps, 1))
@@ -78,6 +79,10 @@ class SDFTTrainer:
         if self.report_fn:
             self.report_fn(self.run_dir)
         self.progress.cancel()
+
+    def _step_detail(self, what: str) -> None:
+        if getattr(self, "progress", None) is not None:
+            self.progress.step_detail(what)
 
     def _tick(self, part: str, i: int, n: int) -> None:
         self.check_cancel()
@@ -147,11 +152,38 @@ class SDFTTrainer:
         return out
 
     def _logits(self, prompt_ids: torch.Tensor, gen_ids: torch.Tensor) -> torch.Tensor:
-        """Logits que predicen cada token generado: (n, V)."""
+        """Logits que predicen cada token generado: (n, V).
+
+        Solo se piden las últimas n+1 posiciones (`logits_to_keep`): con un prompt de 15k tokens, los
+        logits de todo el prompt serían ~5 GB que no se usan. La última posición predice lo que vendría
+        después del último token generado, así que se descarta.
+        """
+        n = int(gen_ids.shape[0])
         inp = torch.cat([prompt_ids, gen_ids.view(1, -1)], dim=1)
-        out = self.model(input_ids=inp, attention_mask=torch.ones_like(inp), use_cache=False)
-        p = prompt_ids.shape[1]
-        return out.logits[0, p - 1: p - 1 + gen_ids.shape[0]]
+        out = self.model(input_ids=inp, attention_mask=torch.ones_like(inp), use_cache=False, logits_to_keep=n + 1)
+        return out.logits[0, :n]
+
+    # -- memoria ----------------------------------------------------------------------------
+    def enable_checkpointing(self) -> None:
+        """Gradient checkpointing a mitad de corrida: recalcula activaciones en el backward en vez de
+        guardarlas. Más lento (~30%), pero un prompt largo con gradiente entra en la VRAM."""
+        self.model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
+        self.checkpointing = True
+
+    def grade_train(self, ex: dict, prompt_ids: torch.Tensor, gen_ids: torch.Tensor):
+        """`grade` con gradiente. Si se queda sin VRAM sin checkpointing, lo activa (para el resto de la
+        corrida) y reintenta el mismo ejercicio; los gradientes de los anteriores ya están acumulados."""
+        try:
+            return self.grade(ex, prompt_ids, gen_ids, kind="train", with_grad=True)
+        except torch.OutOfMemoryError:
+            if self.checkpointing or not self.device.startswith("cuda"):
+                raise
+        # Fuera del except: así ya se soltaron los tensores del intento fallido.
+        torch.cuda.empty_cache()
+        print(f"⚠️ Sin VRAM puntuando {ex.get('id')} ({int(prompt_ids.shape[1]) + int(gen_ids.shape[0])} tokens) "
+              "sin gradient checkpointing: lo activo para el resto de la corrida y reintento.", flush=True)
+        self.enable_checkpointing()
+        return self.grade(ex, prompt_ids, gen_ids, kind="train", with_grad=True)
 
     def grade(self, ex: dict, prompt_ids: torch.Tensor, gen_ids: torch.Tensor, *, kind: str,
               with_grad: bool, drift: bool = False):
@@ -212,16 +244,18 @@ class SDFTTrainer:
                 continue
             todo.append((ex, prompt_ids))
         self.check_cancel()
+        self._step_detail(f"generando {len(todo)} ejercicios juntos")
         fp0 = self.a.fingerprint()
         gens = self.generate_batch([p for _, p in todo], sample=True, max_new_tokens=cfg.max_new_tokens) if todo else []
         assert self.a.fingerprint() == fp0, "ON-POLICY VIOLADO: cambiaron los pesos durante la generación"
         t_gen = time.time()
-        for (ex, prompt_ids), gen_ids in zip(todo, gens):
+        for k, ((ex, prompt_ids), gen_ids) in enumerate(zip(todo, gens), 1):
             self.check_cancel()
+            self._step_detail(f"puntuando {k}/{len(todo)}")
             if gen_ids.shape[0] == 0:
                 self.skipped["empty_generation"] += 1
                 continue
-            loss, record = self.grade(ex, prompt_ids, gen_ids, kind="train", with_grad=True)
+            loss, record = self.grade_train(ex, prompt_ids, gen_ids)
             assert self.a.fingerprint() == fp0, "ON-POLICY VIOLADO: cambiaron los pesos entre generar y puntuar"
             if record is None or loss is None:
                 continue
@@ -277,6 +311,7 @@ class SDFTTrainer:
             "gen_seconds": round(t_gen - t0, 2), "grade_seconds": round(time.time() - t_gen, 2),
             "gen_tokens_mean": round(sum(int(g.shape[0]) for g in gens) / len(gens), 1) if gens else None,
             "truncated": sum(1 for r in records if r.get("truncated")),
+            "gradient_checkpointing": self.checkpointing,
             "seconds": round(time.time() - t0, 2), "vram_max_gb": _vram_gb(),
         }
 

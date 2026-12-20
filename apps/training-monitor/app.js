@@ -127,8 +127,13 @@ async function startStream() {
 }
 
 // -- lista de corridas ------------------------------------------------------------------------
-const FINAL = ["terminada", "cancelada"];  // la corrida ya no avanza
+// La corrida ya no avanza. "falló": cortó con un error (el motivo viene en detail). "interrumpida": el
+// proceso murió sin avisar (lo deduce la API mirando el pid).
+const FINAL = ["terminada", "cancelada", "falló", "interrumpida"];
 const isFinal = (st) => !!st && FINAL.includes(st.phase);
+const escText = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const isFailed = (st) => !!st && (st.phase === "falló" || st.phase === "interrumpida");
+const barClass = (st) => !st ? "" : st.phase === "terminada" ? "done" : st.phase === "cancelada" ? "cancelled" : isFailed(st) ? "failed" : "";
 
 function statusLine(st) {
   if (!st) return "en cola";
@@ -139,14 +144,15 @@ function statusLine(st) {
 
 function miniBar(st) {
   const f = st && st.fraction != null ? st.fraction : 0;
-  return `<div class="mini-bar ${st && st.phase === "terminada" ? "done" : ""} ${st && st.phase === "cancelada" ? "cancelled" : ""}"><div style="width:${(100 * f).toFixed(1)}%"></div></div>`;
+  return `<div class="mini-bar ${barClass(st)}"><div style="width:${(100 * f).toFixed(1)}%"></div></div>`;
 }
 
 function runItem(r, short) {
   const sel = S.sel && S.sel.kind === "run" && S.sel.name === r.name ? "sel" : "";
   const name = short ? r.name.split("/").pop() : r.name;
   if (r.queued) return `<div class="run-item" title="todavía no arrancó"><div class="name">${name}</div><div class="meta">en cola</div>${miniBar(null)}</div>`;
-  return `<div class="run-item ${sel}" data-run="${r.name}"><div class="name">${name}</div><div class="meta">${statusLine(r.status)}</div>${miniBar(r.status)}</div>`;
+  const tip = isFailed(r.status) ? ` title="${escText(r.status.detail || "")}"` : "";
+  return `<div class="run-item ${sel}" data-run="${r.name}"${tip}><div class="name">${name}</div><div class="meta ${isFailed(r.status) ? "failed" : ""}">${statusLine(r.status)}</div>${miniBar(r.status)}</div>`;
 }
 
 function renderRuns() {
@@ -198,10 +204,9 @@ function renderRun() {
   $("#run-sub").textContent = `ema ${c.ema_decay} · lr ${c.learning_rate} · r ${c.lora_r} · ${c.loss}${c.loss === "mixed" || c.loss === "jsd" ? ` (${c.loss_mix})` : ""} · ${c.steps} pasos · ${c.queries_per_batch} ejercicios por paso`;
   const fill = $("#run-bar");
   fill.style.width = `${(100 * (st.fraction || 0)).toFixed(1)}%`;
-  fill.classList.toggle("done", st.phase === "terminada");
-  fill.classList.toggle("cancelled", st.phase === "cancelada");
+  for (const k of ["done", "cancelled", "failed"]) fill.classList.toggle(k, barClass(st) === k);
   $("#run-progress").innerHTML = [
-    `<span><b>${st.fraction == null ? "?" : Math.round(100 * st.fraction)}%</b> · ${st.detail || st.phase || ""}</span>`,
+    `<span class="${isFailed(st) ? "failed" : ""}"><b>${st.fraction == null ? "?" : Math.round(100 * st.fraction)}%</b> · ${escText(st.detail || st.phase || "")}</span>`,
     `<span>paso <b>${st.step}/${st.steps}</b></span>`,
     st.evals_total !== "?" ? `<span>evaluaciones <b>${st.evals_done}/${st.evals_total}</b></span>` : "",
     st.elapsed_s != null ? `<span>lleva <b>${fmtTime(st.elapsed_s)}</b></span>` : "",

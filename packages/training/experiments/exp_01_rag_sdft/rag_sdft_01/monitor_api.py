@@ -37,7 +37,7 @@ from . import grading_log as glog
 from . import playground as pg
 from .config import EXPERIMENT_DIR, REPO_ROOT, Config, load_config
 from .grid import _yaml_value, load_grid, plan
-from .progress import FINAL_PHASES, run_status
+from .progress import FINAL_PHASES, pid_alive, run_status
 from .progress import read as read_progress
 from .report import build_report
 
@@ -204,7 +204,7 @@ def create_app(token: str, config_path: str | Path | None = None, launcher=popen
     def cancel_run(name: str) -> dict:
         d = run_dir(name)
         s = read_progress(d)
-        if not s or s.get("phase") in FINAL_PHASES:
+        if not s or run_status(d)["phase"] in FINAL_PHASES:
             raise HTTPException(409, "La corrida no está corriendo")
         pid = s.get("pid")
         if not isinstance(pid, int) or not _alive(pid):
@@ -445,12 +445,7 @@ def create_app(token: str, config_path: str | Path | None = None, launcher=popen
 
 
 def _alive(pid) -> bool:
-    """En Linux (el pod) se mira /proc; en otros sistemas se confía en que progress.json está fresco."""
-    if not isinstance(pid, int):
-        return True
-    if os.name != "posix":
-        return True
-    return Path(f"/proc/{pid}").exists() if Path("/proc").exists() else True
+    return pid_alive(pid)
 
 
 def _report_inputs(d: Path) -> list[Path]:

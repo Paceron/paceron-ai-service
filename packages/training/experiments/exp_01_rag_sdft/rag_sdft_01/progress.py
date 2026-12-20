@@ -14,7 +14,17 @@ import time
 from pathlib import Path
 
 
-FINAL_PHASES = ("terminada", "cancelada")  # la corrida ya no avanza
+# La corrida ya no avanza. "falló": cortó con un error (queda en detail). "interrumpida": el proceso
+# murió sin avisar (kill -9, se apagó el pod); no la escribe nadie, la deduce run_status.
+FINAL_PHASES = ("terminada", "cancelada", "falló", "interrumpida")
+STOPPED_PHASES = ("cancelada", "falló", "interrumpida")  # cortadas antes de terminar
+
+
+def pid_alive(pid) -> bool:
+    """En Linux (el pod) se mira /proc; en otros sistemas, o sin pid, se asume que sigue viva."""
+    if not isinstance(pid, int) or os.name != "posix" or not Path("/proc").exists():
+        return True
+    return Path(f"/proc/{pid}").exists()
 
 
 def bar(fraction: float | None, width: int = 24) -> str:
@@ -62,6 +72,11 @@ class Progress:
         self.phase, self.detail = phase, detail
         self.write(echo=True)
 
+    def step_detail(self, detail: str) -> None:
+        """Dentro de un paso (generando, puntuando k/n): solo el archivo, la consola ya tiene la línea del paso."""
+        self.phase, self.detail = "entrenando", f"paso {self.step + 1}/{self.steps}: {detail}"
+        self.write()
+
     def eval_start(self, step: int, total_items: int) -> None:
         self.phase, self._eval_t0, self._eval_items = "evaluando", time.time(), (0, total_items)
         self.detail = f"evaluación del paso {step}"
@@ -96,6 +111,11 @@ class Progress:
         self.phase, self.detail = "cancelada", f"cancelada en el paso {self.step}/{self.steps}"
         self.write(echo=True)
 
+    def fail(self, error: str) -> None:
+        self._eval_t0 = None
+        self.phase, self.detail = "falló", f"falló en el paso {self.step}/{self.steps}: {error}"
+        self.write(echo=True)
+
     # -- estimación ---------------------------------------------------------------------------
     def eta(self) -> float | None:
         if self.phase in FINAL_PHASES:
@@ -120,7 +140,7 @@ class Progress:
     def fraction(self) -> float | None:
         if self.phase == "terminada":
             return 1.0
-        if self.phase == "cancelada":
+        if self.phase in STOPPED_PHASES:
             return self.step / self.steps if self.steps else 0.0
         eta = self.eta()
         elapsed = time.time() - self.t0
@@ -156,7 +176,8 @@ def render_line(s: dict, label_width: int = 0) -> str:
     pct = "  ?%" if frac is None else f"{round(100 * frac):>3}%"
     label = f"{s['label']:<{label_width}} " if label_width else ""
     what = s.get("detail") or s.get("phase", "")
-    eta = {"terminada": "listo", "cancelada": "cancelada"}.get(s.get("phase")) or f"faltan ~{fmt_time(s.get('eta_s'))}"
+    phase = s.get("phase")
+    eta = "listo" if phase == "terminada" else phase if phase in FINAL_PHASES else f"faltan ~{fmt_time(s.get('eta_s'))}"
     speed = f" · {s['sec_per_step']}s/paso" if s.get("sec_per_step") else ""
     return (f"{label}{bar(frac)} {pct} · paso {s['step']}/{s['steps']} · evals {s['evals_done']}/{s['evals_total']} · "
             f"{what} · {fmt_time(s.get('elapsed_s'))} · {eta}{speed}")
@@ -174,7 +195,12 @@ def read(run_dir: Path) -> dict | None:
 def run_status(run_dir: Path) -> dict:
     s = read(run_dir)
     if s:
-        if s["phase"] not in FINAL_PHASES and time.time() - s.get("updated_at", 0) > 1800:
+        if s["phase"] not in FINAL_PHASES and not pid_alive(s.get("pid")):
+            where = f"paso {s.get('step', 0)}/{s.get('steps', '?')}"
+            s.update(phase="interrumpida", eta_s=0,
+                     detail=f"el proceso terminó sin avisar en el {where} (mirá el log)",
+                     fraction=s.get("step", 0) / s["steps"] if s.get("steps") else 0.0)
+        elif s["phase"] not in FINAL_PHASES and time.time() - s.get("updated_at", 0) > 1800:
             s["detail"] = (s.get("detail") or s["phase"]) + " (sin novedades hace más de 30 min: ¿se cortó?)"
         return s
     cfg = json.loads((run_dir / "config.json").read_text(encoding="utf-8")) if (run_dir / "config.json").exists() else {}

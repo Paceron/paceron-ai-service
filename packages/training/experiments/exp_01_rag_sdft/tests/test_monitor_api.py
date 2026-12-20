@@ -92,6 +92,29 @@ def test_cancelled_run_keeps_its_files_and_is_not_active(env):
     assert client.get("/api/runs/prueba/report", headers=H).status_code == 200
 
 
+def test_run_whose_process_died_shows_as_interrupted_and_cannot_be_cancelled(env, monkeypatch):
+    import rag_sdft_01.progress as prog
+
+    client, _, _ = env
+    monkeypatch.setattr(prog, "pid_alive", lambda pid: False)  # kill -9, OOM del sistema, pod reiniciado
+    st = client.get("/api/runs/prueba", headers=H).json()["status"]
+    assert st["phase"] == "interrumpida" and st["eta_s"] == 0 and st["fraction"] == 0.25
+    assert "paso 1/4" in st["detail"]
+    assert client.post("/api/runs/prueba/cancel", headers=H).status_code == 409 and KILLED == []
+    assert client.get("/api/playground/status", headers=H).json()["trainings"] == []
+
+
+def test_failed_run_shows_the_error(env):
+    client, runs, _ = env
+    p = Progress(runs / "prueba", steps=4, eval_every=0, eval_at_start=True, echo=False)
+    p.step_done(1, 10.0)
+    p.fail("OutOfMemoryError: CUDA out of memory")
+    st = client.get("/api/runs/prueba", headers=H).json()["status"]
+    assert st["phase"] == "falló" and st["eta_s"] == 0 and st["fraction"] == 0.25
+    assert st["detail"] == "falló en el paso 1/4: OutOfMemoryError: CUDA out of memory"
+    assert client.post("/api/runs/prueba/cancel", headers=H).status_code == 409
+
+
 def test_health_is_open_but_the_rest_needs_the_token(env):
     client, _, _ = env
     assert client.get("/api/health").json() == {"ok": True}
