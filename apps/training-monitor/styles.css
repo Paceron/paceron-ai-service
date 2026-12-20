@@ -232,3 +232,7 @@ button.primary:disabled { opacity: .45; cursor: default; }
 #grid-plan { margin: 6px 0 0; }
 #grid-plan.err { color: var(--bad); }
 #grid-plan.warn { color: var(--warn, var(--bad)); }
+
+/* campo fijo que en realidad varía en la grilla (o lo decide la grilla) */
+label.in-grid { opacity: .55; }
+label.in-grid span::after { content: " · en la grilla"; color: var(--accent, inherit); }

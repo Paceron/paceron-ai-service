@@ -357,62 +357,128 @@ async function openLaunch() {
   fillBases();
 }
 
-// -- grilla: basar en una corrida y estimar ---------------------------------------------------
-const BASE_SKIP = new Set(["run_name", "eval_at_start"]);  // la grilla decide quién evalúa el paso 0
+// -- campos de hiperparámetros (los mismos en "Una corrida" y en los fijos de la grilla) -------
+const GRID_DECIDES = new Set(["eval_at_start"]);  // la grilla evalúa el paso 0 solo en la primera corrida
 
+function fieldHtml(key, v) {
+  const a = `data-key="${key}"`;
+  let ctl;
+  if (typeof v === "boolean") ctl = `<select ${a}><option value="true">true</option><option value="false">false</option></select>`;
+  else if (CHOICES[key]) ctl = `<select ${a}>${CHOICES[key].map((c) => `<option>${c}</option>`).join("")}</select>`;
+  else if (typeof v === "number") ctl = `<input ${a} inputmode="decimal">`;
+  else if (v === null) ctl = `<input ${a} placeholder="null = como el agente">`;
+  else if (typeof v === "object") ctl = `<input ${a} data-json="1" spellcheck="false">`;
+  else ctl = `<input ${a} spellcheck="false">`;
+  return `<label><span>${key}</span>${ctl}</label>`;
+}
+
+function buildFields() {
+  const d = S.config.defaults;
+  const main = MAIN_FIELDS.filter((k) => k in d), more = S.config.editable.filter((k) => !MAIN_FIELDS.includes(k));
+  for (const [m, x] of [["#fields-main", "#fields-more"], ["#grid-fields-main", "#grid-fields-more"]]) {
+    $(m).innerHTML = main.map((k) => fieldHtml(k, d[k])).join("");
+    $(x).innerHTML = more.map((k) => fieldHtml(k, d[k])).join("");
+  }
+}
+
+function setFields(form, cfg) {
+  for (const el of form.querySelectorAll("[data-key]")) {
+    const k = el.dataset.key, v = k in cfg ? cfg[k] : S.config.defaults[k];
+    el.value = v === null || v === undefined ? "" : typeof v === "object" ? JSON.stringify(v) : String(v);
+  }
+}
+
+// Lo que difiere de config.yaml: eso es lo que se manda como --set.
+function readOverrides(form, skip = new Set()) {
+  const d = S.config.defaults, out = {};
+  for (const el of form.querySelectorAll("[data-key]")) {
+    const k = el.dataset.key;
+    if (skip.has(k)) continue;
+    let v;
+    if (el.dataset.json) {
+      try { v = JSON.parse(el.value); } catch { throw new Error(`${k}: JSON inválido`); }
+    } else v = parseScalar(el.value);
+    if (JSON.stringify(v) !== JSON.stringify(d[k])) out[k] = v;
+  }
+  return out;
+}
+
+// -- basar en una corrida ---------------------------------------------------------------------
 function allRuns() {
   return S.runs.flatMap((x) => (x.kind === "grid" ? x.runs.filter((r) => !r.queued) : [x]));
 }
 
 function fillBases() {
-  const sel = $("#form-grid").base, keep = sel.value;
   const runs = allRuns();
-  sel.innerHTML = `<option value="">config.yaml (sin cambios)</option>` +
-    runs.map((r) => `<option value="${r.name}">${r.name} · ${statusLine(r.status)}</option>`).join("");
   const done = runs.find((r) => r.status && r.status.phase === "terminada");
-  sel.value = keep && runs.some((r) => r.name === keep) ? keep : done ? done.name : "";
-  applyBase();
+  for (const form of [$("#form-single"), $("#form-grid")]) {
+    const sel = form.base, keep = sel.value;
+    sel.innerHTML = `<option value="">config.yaml (valores por defecto)</option>` +
+      runs.map((r) => `<option value="${r.name}">${r.name} · ${statusLine(r.status)}</option>`).join("");
+    sel.value = keep && runs.some((r) => r.name === keep) ? keep : done ? done.name : "";
+    applyBase(form);
+  }
 }
 
-function fmtValue(v) { return v !== null && typeof v === "object" ? JSON.stringify(v) : String(v); }
+async function applyBase(form) {
+  const name = form.base.value;
+  let cfg = {}, base = null;
+  if (name) {
+    try {
+      const d = await (await api(`/api/runs/${enc(name)}`)).json();
+      if (form.base.value !== name) return;  // cambió mientras cargaba
+      cfg = d.config;
+      base = { name, secPerStep: d.status && d.status.sec_per_step };
+    } catch (err) { form.querySelector(".msg").textContent = `No pude leer ${name}: ${err.message}`; }
+  }
+  setFields(form, cfg);
+  if (form.id === "form-grid") { S.gridBase = base; markGridKeys(); }
+}
 
-async function applyBase() {
-  const form = $("#form-grid"), name = form.base.value;
-  S.gridBase = null;
-  if (!name) { form.common.value = ""; updateGridPlan(); return; }
-  try {
-    const d = await (await api(`/api/runs/${enc(name)}`)).json();
-    if (form.base.value !== name) return;  // cambió mientras cargaba
-    let gridKeys = [];
-    try { gridKeys = Object.keys(parseLines(form.grid.value, true)); } catch { /* se avisa en el plan */ }
-    const def = S.config.defaults;
-    const lines = S.config.editable
-      .filter((k) => k in d.config && !BASE_SKIP.has(k) && !gridKeys.includes(k) && JSON.stringify(d.config[k]) !== JSON.stringify(def[k]))
-      .map((k) => `${k}: ${fmtValue(d.config[k])}`);
-    form.common.value = lines.join("\n");
-    S.gridBase = { name, secPerStep: d.status && d.status.sec_per_step, steps: d.config.steps, evalEvery: d.config.eval_every };
-  } catch (err) { form.common.value = ""; $("#grid-plan").textContent = `No pude leer ${name}: ${err.message}`; return; }
+// -- grilla: qué varía, qué queda fijo, cuánto tarda -----------------------------------------
+function gridSkip() {
+  let keys = [];
+  try { keys = Object.keys(parseLines($("#form-grid").grid.value, true)); } catch { /* se avisa en el plan */ }
+  return new Set([...keys, ...GRID_DECIDES]);
+}
+
+function markGridKeys() {
+  const skip = gridSkip();
+  for (const el of $("#form-grid").querySelectorAll("[data-key]")) {
+    const k = el.dataset.key, on = skip.has(k), label = el.closest("label");
+    el.disabled = on;
+    label.classList.toggle("in-grid", on);
+    label.title = !on ? "" : GRID_DECIDES.has(k) ? "Lo decide la grilla: solo la primera corrida evalúa el paso 0" : "Varía en la grilla";
+  }
   updateGridPlan();
 }
 
 function updateGridPlan() {
-  const form = $("#form-grid"), out = $("#grid-plan");
+  const form = $("#form-grid"), out = $("#grid-plan"), d = S.config.defaults;
+  const fail = (t) => { out.className = "small err"; out.textContent = t; };
   let grid, common;
-  try { grid = parseLines(form.grid.value, true); common = parseLines(form.common.value, false); }
-  catch (err) { out.className = "small err"; out.textContent = err.message; return; }
-  const clash = Object.keys(grid).filter((k) => k in common);
-  if (clash.length) { out.className = "small err"; out.textContent = `${clash.join(", ")} está en la grilla y en los fijos: dejalo en uno solo.`; return; }
+  try { grid = parseLines(form.grid.value, true); common = readOverrides(form, gridSkip()); }
+  catch (err) { fail(err.message); return; }
+  const keys = Object.keys(grid);
+  if (!keys.length) { fail("Poné al menos un hiperparámetro a variar."); return; }
+  const unknown = keys.filter((k) => !S.config.editable.includes(k) || GRID_DECIDES.has(k));
+  if (unknown.length) { fail(`No se puede variar: ${unknown.join(", ")}`); return; }
+  const empty = keys.filter((k) => !grid[k].length);
+  if (empty.length) { fail(`Sin valores: ${empty.join(", ")}`); return; }
   const n = Object.values(grid).reduce((a, v) => a * v.length, 1);
-  const steps = common.steps ?? S.config.defaults.steps;
+  const steps = grid.steps || [common.steps ?? d.steps];
+  const avgSteps = steps.reduce((a, b) => a + b, 0) / steps.length;
   const parallel = Math.max(1, Number(form.parallel.value) || 1);
-  let text = `${n} corrida${n === 1 ? "" : "s"} × ${steps} pasos.`;
+  let text = `${n} corrida${n === 1 ? "" : "s"} × ${steps.join("/")} pasos.`;
   const b = S.gridBase;
   if (b && b.secPerStep) {
-    text += ` Con los ${b.secPerStep} s/paso de ${b.name}: ~${fmtTime((n * steps * b.secPerStep) / parallel)} sin contar las evaluaciones` +
-      (["queries_per_batch", "steps"].some((k) => k in grid) ? " (cambiar queries_per_batch cambia el s/paso)." : ".");
+    text += ` Con los ${b.secPerStep} s/paso de ${b.name}: ~${fmtTime((n * avgSteps * b.secPerStep) / parallel)} sin contar las evaluaciones` +
+      ("queries_per_batch" in grid || "queries_per_batch" in common ? " (cambiar queries_per_batch cambia el s/paso)." : ".");
   }
+  const changes = Object.entries(common).map(([k, v]) => `${k}=${fmtValue(v)}`);
+  text += ` Fijos distintos de config.yaml: ${changes.length ? changes.join(", ") : "ninguno"}.`;
   if (parallel > 1) {
-    const ckpt = common.gradient_checkpointing ?? S.config.defaults.gradient_checkpointing;
+    const ckpt = common.gradient_checkpointing ?? d.gradient_checkpointing;
     text += ckpt === false
       ? ` Ojo: sin gradient_checkpointing cada corrida llega a ~22 GB al puntuar; de a ${parallel} no entra en 24 GB.`
       : ` Ojo: cada corrida usa ~11 GB al generar; de a ${parallel} puede quedarse sin VRAM.`;
@@ -420,6 +486,8 @@ function updateGridPlan() {
   } else out.className = "small muted";
   out.textContent = text;
 }
+
+function fmtValue(v) { return v !== null && typeof v === "object" ? JSON.stringify(v) : String(v); }
 
 // POST de lanzamiento: si la GPU está ocupada, pregunta y reintenta con force.
 async function postLaunch(path, body) {
@@ -429,21 +497,6 @@ async function postLaunch(path, body) {
     if (!err.message.startsWith("Ya hay un entrenamiento") || !confirm(`${err.message}\n\n¿Lanzar igual?`)) throw err;
     return (await send({ ...body, force: true })).json();
   }
-}
-
-function fieldHtml(key, v) {
-  if (typeof v === "boolean") return `<label><span>${key}</span><select name="${key}"><option value="true" ${v ? "selected" : ""}>true</option><option value="false" ${v ? "" : "selected"}>false</option></select></label>`;
-  if (CHOICES[key]) return `<label><span>${key}</span><select name="${key}">${CHOICES[key].map((c) => `<option ${c === v ? "selected" : ""}>${c}</option>`).join("")}</select></label>`;
-  if (typeof v === "number") return `<label><span>${key}</span><input name="${key}" value="${v}" inputmode="decimal"></label>`;
-  if (v === null) return `<label><span>${key}</span><input name="${key}" value="" placeholder="null = como el agente"></label>`;
-  if (typeof v === "object") return `<label><span>${key}</span><input name="${key}" value='${JSON.stringify(v)}' data-json="1" spellcheck="false"></label>`;
-  return `<label><span>${key}</span><input name="${key}" value="${v}" spellcheck="false"></label>`;
-}
-
-function buildFields() {
-  const d = S.config.defaults;
-  $("#fields-main").innerHTML = MAIN_FIELDS.filter((k) => k in d).map((k) => fieldHtml(k, d[k])).join("");
-  $("#fields-more").innerHTML = S.config.editable.filter((k) => !MAIN_FIELDS.includes(k)).map((k) => fieldHtml(k, d[k])).join("");
 }
 
 function parseScalar(s) {
@@ -457,16 +510,8 @@ function parseScalar(s) {
 async function submitSingle(e) {
   e.preventDefault();
   const form = e.target, msg = $("#single-msg");
-  const d = S.config.defaults;
-  const overrides = {};
-  try {
-    for (const inp of form.querySelectorAll("[name]")) {
-      const k = inp.name;
-      if (k === "run_name") continue;
-      const v = inp.dataset.json ? JSON.parse(inp.value) : parseScalar(inp.value);
-      if (JSON.stringify(v) !== JSON.stringify(d[k])) overrides[k] = v;
-    }
-  } catch (err) { msg.className = "msg err"; msg.textContent = `JSON inválido: ${err.message}`; return; }
+  let overrides;
+  try { overrides = readOverrides(form); } catch (err) { msg.className = "msg err"; msg.textContent = err.message; return; }
   const run_name = form.run_name.value.trim();
   msg.className = "msg"; msg.textContent = "lanzando…";
   try {
@@ -499,7 +544,7 @@ async function submitGrid(e) {
   let body;
   try {
     body = { name: form.name.value.trim(), parallel: Number(form.parallel.value), stagger_seconds: Number(form.stagger_seconds.value),
-      grid: parseLines(form.grid.value, true), common: parseLines(form.common.value, false) };
+      grid: parseLines(form.grid.value, true), common: readOverrides(form, gridSkip()) };
   } catch (err) { msg.className = "msg err"; msg.textContent = err.message; return; }
   msg.className = "msg"; msg.textContent = "lanzando…";
   try {
@@ -548,8 +593,10 @@ document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () 
 }));
 $("#form-single").addEventListener("submit", submitSingle);
 $("#form-grid").addEventListener("submit", submitGrid);
-$("#form-grid").base.addEventListener("change", applyBase);
-for (const n of ["grid", "common", "parallel"]) $("#form-grid")[n].addEventListener("input", updateGridPlan);
+for (const f of [$("#form-single"), $("#form-grid")]) f.base.addEventListener("change", () => applyBase(f));
+$("#form-grid").grid.addEventListener("input", markGridKeys);
+$("#form-grid").addEventListener("input", (e) => { if (e.target.name !== "grid") updateGridPlan(); });
+$("#form-grid").addEventListener("change", (e) => { if (e.target.dataset.key) updateGridPlan(); });
 $("#btn-grid-cancel").addEventListener("click", async () => {
   if (!S.sel || S.sel.kind !== "grid") return;
   const name = S.sel.name;

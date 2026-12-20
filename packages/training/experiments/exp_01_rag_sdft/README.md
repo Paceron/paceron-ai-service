@@ -150,8 +150,11 @@ Detalles que cuidan la comparación y la VRAM:
 
 En **Lanzar → Grilla**:
 
-- **Basar en** una corrida copia a "Fijos para todas" lo que esa corrida cambió respecto de
-  `config.yaml`, salvo las claves que varía la grilla. Por defecto toma la última terminada.
+- Lo que varía va en la lista (`clave: valor1, valor2, …`). Todo lo demás son campos fijos, los
+  mismos de "Una corrida" (pérdida, mezcla, temperatura, top-p, …). Los campos que varían en la
+  grilla quedan deshabilitados.
+- **Basar en** llena los campos con la configuración de una corrida. Por defecto usa la última
+  terminada. Está también en "Una corrida". Se manda solo lo que difiere de `config.yaml`.
 - Debajo calcula cuántas corridas son y cuánto tardarían con el s/paso de la corrida base, sin
   contar las evaluaciones. Si pedís más de una a la vez, avisa cuánta VRAM usa cada una.
 - No se lanza nada si ya hay un entrenamiento en la GPU: pregunta antes y solo sigue si confirmás.

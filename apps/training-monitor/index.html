@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Monitor de entrenamiento · Paceron</title>
-<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="styles.css?v=20261220c">
 </head>
 <body>
 <header class="top">
@@ -131,6 +131,8 @@
     </div>
     <form id="form-single" class="card form">
       <label class="wide">Nombre de la corrida <input name="run_name" required pattern="[A-Za-z0-9][A-Za-z0-9._\-]{0,79}" placeholder="s16-r16-ema0.99-lr1e-4"></label>
+      <label class="wide">Basar en <select name="base"></select></label>
+      <p class="muted small">Llena los campos con la configuración de esa corrida. Se manda lo que difiere de config.yaml.</p>
       <div id="fields-main" class="fields"></div>
       <details><summary>Más hiperparámetros</summary><div id="fields-more" class="fields"></div></details>
       <div class="form-foot"><button type="submit">Lanzar corrida</button><span id="single-msg" class="msg"></span></div>
@@ -138,7 +140,7 @@
     <form id="form-grid" class="card form" hidden>
       <label class="wide">Nombre de la grilla <input name="name" required pattern="[A-Za-z0-9][A-Za-z0-9._\-]{0,79}" placeholder="grid-ema-lr"></label>
       <label class="wide">Basar en <select name="base"></select></label>
-      <p class="muted small">Copia a "Fijos para todas" lo que esa corrida cambió respecto de config.yaml (salvo lo que varía la grilla).</p>
+      <p class="muted small">Llena los campos fijos con la configuración de esa corrida.</p>
       <div class="fields">
         <label>A la vez en la GPU <input name="parallel" type="number" min="1" value="1"></label>
         <label>Segundos entre arranques <input name="stagger_seconds" type="number" min="0" value="60"></label>
@@ -146,8 +148,9 @@
       <p class="muted small">Valores a combinar: uno por línea, <code>clave: valor1, valor2, …</code>. Se prueban todas las combinaciones.</p>
       <textarea name="grid" rows="4" spellcheck="false">learning_rate: 2e-5, 5e-5, 1e-4
 ema_decay: 0.97, 0.982, 0.99</textarea>
-      <p class="muted small">Fijos para todas: uno por línea, <code>clave: valor</code>.</p>
-      <textarea name="common" rows="6" spellcheck="false"></textarea>
+      <p class="muted small">Fijos para todas. Los que varían en la grilla quedan deshabilitados.</p>
+      <div id="grid-fields-main" class="fields"></div>
+      <details><summary>Más hiperparámetros</summary><div id="grid-fields-more" class="fields"></div></details>
       <p id="grid-plan" class="small"></p>
       <div class="form-foot"><button type="submit">Lanzar grilla</button><span id="grid-msg" class="msg"></span></div>
     </form>
@@ -228,8 +231,8 @@ ema_decay: 0.97, 0.982, 0.99</textarea>
 </main>
 
 <div id="tooltip" class="tooltip" hidden></div>
-<script src="charts.js"></script>
-<script src="app.js"></script>
-<script src="sandbox.js"></script>
+<script src="charts.js?v=20261220c"></script>
+<script src="app.js?v=20261220c"></script>
+<script src="sandbox.js?v=20261220c"></script>
 </body>
 </html>
