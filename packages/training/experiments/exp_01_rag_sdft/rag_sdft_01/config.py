@@ -64,6 +64,9 @@ class Config:
     teacher_extra_tokens: int = 2048  # el teacher ve además la demostración: margen sobre max_model_len
     gen_temperature: float = 0.7
     gen_top_p: float = 0.9
+    # Cuántas generaciones van juntas en un mismo generate (los ejercicios de un paso, o de la
+    # evaluación). 0 = todas. Bajalo si la generación se queda sin VRAM.
+    gen_batch_size: int = 0
     demo_placement: str = "extra_user"  # extra_user | system
     segment_weights: dict[str, float] = field(default_factory=lambda: {s: 1.0 for s in SEGMENTS})
     num_loss_tokens_to_skip: int = 0

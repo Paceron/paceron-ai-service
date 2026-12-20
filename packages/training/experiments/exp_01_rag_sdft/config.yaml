@@ -40,6 +40,7 @@ max_model_len: null
 teacher_extra_tokens: 2048
 gen_temperature: 0.7      # sampling on-policy al entrenar; en la evaluación se genera greedy como el agente
 gen_top_p: 0.9
+gen_batch_size: 0         # generaciones juntas en un generate (0 = todo el paso / toda la evaluación)
 demo_placement: extra_user
 
 # Máscara de la pérdida por segmento del mensaje (0 = no entrena esa parte).

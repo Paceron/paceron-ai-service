@@ -2,7 +2,8 @@
 
 Un paso:
 1. Para cada ejercicio del batch, el student genera UN mensaje (thinking + tool_call) viendo solo el
-   prefijo de la conversación (sampling, temperatura 0.7, top-p 0.9).
+   prefijo de la conversación (sampling, temperatura 0.7, top-p 0.9). Todos los ejercicios del paso
+   se generan juntos en un mismo generate (padding a la izquierda; ver `gen_batch_size`).
 2. Esos mismos tokens se puntúan con el student (con gradiente) y con el teacher (sin gradiente),
    que además ve la demostración de DeepSeek para ese ejercicio.
 3. Pérdida por token según `loss` (por defecto la KL simétrica: mitad forward, mitad reverse),
@@ -108,16 +109,42 @@ class SDFTTrainer:
         return torch.tensor([encode(self.tok, messages)], device=self.device)
 
     # -- generación y puntuación ----------------------------------------------------------
-    @torch.no_grad()
     def generate(self, prompt_ids: torch.Tensor, *, sample: bool, max_new_tokens: int) -> torch.Tensor:
+        return self.generate_batch([prompt_ids], sample=sample, max_new_tokens=max_new_tokens)[0]
+
+    @torch.no_grad()
+    def generate_batch(self, prompts: list[torch.Tensor], *, sample: bool, max_new_tokens: int) -> list[torch.Tensor]:
+        """Genera para varios prompts (cada uno (1, L)) en tandas de `gen_batch_size` (0 = todos juntos).
+
+        La decodificación está limitada por la memoria, no por el cómputo: N secuencias juntas tardan casi
+        lo mismo que una. Padding a la izquierda con máscara de atención (las posiciones salen de la
+        máscara, así que cada fila ve lo mismo que si fuera sola). Cada fila se corta en su primer token
+        de parada, incluido, como en una generación individual; sin parada, llegó a max_new_tokens.
+        """
         self.a.use("default")
         self.model.eval()
         kwargs = sampling_kwargs(self.cfg.gen_temperature, self.cfg.gen_top_p) if sample else sampling_kwargs(0.0)
-        out = self.model.generate(
-            input_ids=prompt_ids, attention_mask=torch.ones_like(prompt_ids), max_new_tokens=max_new_tokens,
-            eos_token_id=self.stop_ids, pad_token_id=self.tok.pad_token_id, use_cache=True, **kwargs,
-        )
-        return out[0, prompt_ids.shape[1]:].detach()
+        size = self.cfg.gen_batch_size or len(prompts)
+        pad = self.tok.pad_token_id
+        stops = set(self.stop_ids)
+        out: list[torch.Tensor] = []
+        for i in range(0, len(prompts), size):
+            chunk = [p.view(-1) for p in prompts[i:i + size]]
+            width = max(int(p.shape[0]) for p in chunk)
+            ids = torch.full((len(chunk), width), pad, dtype=torch.long, device=chunk[0].device)
+            mask = torch.zeros_like(ids)
+            for r, p in enumerate(chunk):
+                ids[r, width - p.shape[0]:] = p
+                mask[r, width - p.shape[0]:] = 1
+            gen = self.model.generate(
+                input_ids=ids, attention_mask=mask, max_new_tokens=max_new_tokens,
+                eos_token_id=self.stop_ids, pad_token_id=pad, use_cache=True, **kwargs,
+            )[:, width:].detach()
+            for row in gen:
+                toks = row.tolist()
+                end = next((k + 1 for k, t in enumerate(toks) if t in stops), len(toks))
+                out.append(row[:end])
+        return out
 
     def _logits(self, prompt_ids: torch.Tensor, gen_ids: torch.Tensor) -> torch.Tensor:
         """Logits que predicen cada token generado: (n, V)."""
@@ -177,15 +204,20 @@ class SDFTTrainer:
         t0 = time.time()
         batch = self.next_batch()
         records, losses = [], []
+        todo = []
         for ex in batch:
-            self.check_cancel()
             prompt_ids = self._ids(student_messages(ex))
             if prompt_ids.shape[1] > cfg.prompt_budget:  # el agente tampoco lo mandaría así
                 self.skipped["student_too_long"] += 1
                 continue
-            fp0 = self.a.fingerprint()
-            gen_ids = self.generate(prompt_ids, sample=True, max_new_tokens=cfg.max_new_tokens)
-            assert self.a.fingerprint() == fp0, "ON-POLICY VIOLADO: cambiaron los pesos durante la generación"
+            todo.append((ex, prompt_ids))
+        self.check_cancel()
+        fp0 = self.a.fingerprint()
+        gens = self.generate_batch([p for _, p in todo], sample=True, max_new_tokens=cfg.max_new_tokens) if todo else []
+        assert self.a.fingerprint() == fp0, "ON-POLICY VIOLADO: cambiaron los pesos durante la generación"
+        t_gen = time.time()
+        for (ex, prompt_ids), gen_ids in zip(todo, gens):
+            self.check_cancel()
             if gen_ids.shape[0] == 0:
                 self.skipped["empty_generation"] += 1
                 continue
@@ -241,6 +273,10 @@ class SDFTTrainer:
             "lr": self.scheduler.get_last_lr()[0], "grad_norm": grad_norm,
             "b_norm": self.a.b_norms(),
             "skipped_total": dict(self.skipped),
+            # Dónde se va el tiempo: generar (todo el paso junto) vs puntuar + backward (de a un ejercicio).
+            "gen_seconds": round(t_gen - t0, 2), "grade_seconds": round(time.time() - t_gen, 2),
+            "gen_tokens_mean": round(sum(int(g.shape[0]) for g in gens) / len(gens), 1) if gens else None,
+            "truncated": sum(1 for r in records if r.get("truncated")),
             "seconds": round(time.time() - t0, 2), "vram_max_gb": _vram_gb(),
         }
 
@@ -251,12 +287,20 @@ class SDFTTrainer:
 
         items = self.eval_set[: self.cfg.eval_exercises_limit or None]
         rows = []
+        prompts = {}
+        for ex in items:
+            prompt_ids = self._ids(student_messages(ex))
+            if prompt_ids.shape[1] <= self.cfg.prompt_budget:
+                prompts[ex["id"]] = prompt_ids
+        self.check_cancel()
+        # Greedy, todos juntos (en tandas de gen_batch_size); después se puntúa de a uno.
+        gens = dict(zip(prompts, self.generate_batch(list(prompts.values()), sample=False,
+                                                     max_new_tokens=self.cfg.max_new_tokens))) if prompts else {}
         for k, ex in enumerate(items, 1):
             self._tick("ejercicios", k, len(items))
-            prompt_ids = self._ids(student_messages(ex))
-            if prompt_ids.shape[1] > self.cfg.prompt_budget:
+            if ex["id"] not in prompts:
                 continue
-            gen_ids = self.generate(prompt_ids, sample=False, max_new_tokens=self.cfg.max_new_tokens)
+            prompt_ids, gen_ids = prompts[ex["id"]], gens[ex["id"]]
             if gen_ids.shape[0] == 0:
                 continue
             _, record = self.grade(ex, prompt_ids, gen_ids, kind="eval", with_grad=False, drift=True)
@@ -386,7 +430,8 @@ def print_step(m: dict, total: int) -> None:
     print(f"[paso {m['step']:>4}/{total}] loss={_fmt(m['loss'])} ({parts}) KL={_fmt(m['kl_mean'])} "
           f"KLr={_fmt(m.get('rkl_mean'))} | KL por segmento: {segs} | "
           f"válidos {m['valid']}/{m['batch']} lr={m['lr']:.2e} |g|={_fmt(m['grad_norm'], 3)} "
-          f"{m['seconds']}s VRAM={m['vram_max_gb']}GB", flush=True)
+          f"{m['seconds']}s (generar {m.get('gen_seconds')}s, puntuar {m.get('grade_seconds')}s, "
+          f"~{m.get('gen_tokens_mean')} tokens, {m.get('truncated')} cortadas) VRAM={m['vram_max_gb']}GB", flush=True)
 
 
 def print_eval(s: dict) -> None:

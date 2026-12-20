@@ -79,6 +79,108 @@ def test_cancel_stops_at_a_safe_point_and_keeps_what_was_done(tmp_path):
     assert progress.read(tmp_path)["phase"] == "cancelada"
 
 
+class BatchModel:
+    """Model.generate falso: devuelve, por fila, el prompt (tal cual llegó, con padding) + lo pedido."""
+
+    def __init__(self, outputs):
+        self.outputs, self.calls = outputs, []
+
+    def eval(self):
+        pass
+
+    def generate(self, **kw):
+        import torch
+
+        self.calls.append(kw)
+        ids = kw["input_ids"]
+        rows = [self.outputs.pop(0) for _ in range(ids.shape[0])]
+        width = max(len(r) for r in rows)
+        pad = kw["pad_token_id"]
+        new = torch.tensor([r + [pad] * (width - len(r)) for r in rows], dtype=torch.long)
+        return torch.cat([ids, new], dim=1)
+
+
+def _batch_trainer(outputs, gen_batch_size=0):
+    from types import SimpleNamespace
+
+    from rag_sdft_01.config import Config
+
+    t = SDFTTrainer.__new__(SDFTTrainer)
+    t.cfg = Config(gen_batch_size=gen_batch_size, max_new_tokens=8, max_model_len=64)
+    t.a, t.model, t.stop_ids = SimpleNamespace(use=lambda name: None), BatchModel(outputs), [2, 9]
+    t.tok = SimpleNamespace(pad_token_id=9)  # en Qwen el pad (<|endoftext|>) también es un stop
+    t.device = "cpu"
+    return t
+
+
+def test_generate_batch_left_pads_and_cuts_each_row_at_its_first_stop():
+    import torch
+
+    t = _batch_trainer([[5, 2], [7, 8, 6, 6], [4, 9]])
+    prompts = [torch.tensor([[1, 1, 1]]), torch.tensor([[3]]), torch.tensor([[1, 3]])]
+    gens = t.generate_batch(prompts, sample=True, max_new_tokens=4)
+    call = t.model.calls[0]
+    assert len(t.model.calls) == 1  # una sola llamada para todo el paso
+    assert call["input_ids"].tolist() == [[1, 1, 1], [9, 9, 3], [9, 1, 3]]  # padding a la izquierda
+    assert call["attention_mask"].tolist() == [[1, 1, 1], [0, 0, 1], [0, 1, 1]]
+    assert [g.tolist() for g in gens] == [[5, 2], [7, 8, 6, 6], [4, 9]]  # sin el relleno de las que terminaron antes
+
+
+def test_generate_batch_splits_in_chunks_of_gen_batch_size():
+    import torch
+
+    t = _batch_trainer([[5, 2], [6, 2], [7, 2]], gen_batch_size=2)
+    gens = t.generate_batch([torch.tensor([[1]])] * 3, sample=False, max_new_tokens=4)
+    assert [c["input_ids"].shape[0] for c in t.model.calls] == [2, 1]
+    assert [g.tolist() for g in gens] == [[5, 2], [6, 2], [7, 2]]
+
+
+def test_train_step_generates_the_whole_batch_at_once(monkeypatch):
+    from types import SimpleNamespace
+
+    import torch
+
+    import rag_sdft_01.trainer as tr
+    from rag_sdft_01.config import Config
+
+    t = SDFTTrainer.__new__(SDFTTrainer)
+    t.cfg = Config(queries_per_batch=3, max_new_tokens=8, max_model_len=64)
+    from pathlib import Path
+
+    t.device, t.step, t.skipped, t.run_dir = "cpu", 0, Counter(), Path("no-se-escribe")
+    w = torch.nn.Parameter(torch.ones(1))
+    t.a = SimpleNamespace(fingerprint=lambda: 0, trainable_parameters=lambda: [w], ema_update=lambda d: None,
+                          b_norms=lambda: {})
+    t.optimizer = SimpleNamespace(step=lambda: None, zero_grad=lambda **k: None)
+    t.scheduler = SimpleNamespace(step=lambda: None, get_last_lr=lambda: [1e-4])
+    t.next_batch = lambda: [{"id": "a"}, {"id": "b"}, {"id": "c"}]
+    t._ids = lambda msgs: torch.tensor([[1, 2]])
+    monkeypatch.setattr(tr, "student_messages", lambda ex: ex)
+    monkeypatch.setattr(tr.glog, "append_gz", lambda path, rec: None)
+    batches = []
+
+    def gen_batch(prompts, *, sample, max_new_tokens):
+        batches.append((len(prompts), sample))
+        return [torch.tensor([5, 2]), torch.tensor([], dtype=torch.long), torch.tensor([6, 6])]
+
+    graded = []
+
+    def grade(ex, prompt_ids, gen_ids, *, kind, with_grad):
+        graded.append((ex["id"], gen_ids.tolist()))
+        rec = {"exercise_id": ex["id"], "n_tokens": len(gen_ids), "kl_mean": 0.1, "rkl_mean": 0.2, "loss_parts": {},
+               "kl_by_segment": {}, "rkl_by_segment": {}, "tokens_by_segment": {}, "loss_parts_by_segment": {},
+               "truncated": gen_ids.tolist()[-1] != 2}
+        return (w * 0.5).sum(), rec
+
+    t.generate_batch, t.grade = gen_batch, grade
+    m = t.train_step()
+    assert batches == [(3, True)]  # los tres ejercicios en una sola generación, con sampling
+    assert graded == [("a", [5, 2]), ("c", [6, 6])]  # la vacía no se puntúa
+    assert m["valid"] == 2 and m["skipped_total"] == {"empty_generation": 1}
+    assert m["gen_tokens_mean"] == 1.3 and m["truncated"] == 1  # promedio de todo lo generado (lo que cuesta tiempo)
+    assert m["gen_seconds"] >= 0 and m["grade_seconds"] >= 0
+
+
 def test_generate_turns_off_qwen_sampling_defaults():
     from types import SimpleNamespace
 
