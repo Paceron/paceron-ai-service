@@ -128,3 +128,15 @@ def sandbox_cases(eval_traces: set[str], train_traces: set[str], questions: list
                 "turns": [{"text": t["text"], "expect": t["expect"]} for t in sc["turns"]],
             })
     return cases
+
+
+def with_extra_sections(cases: list[dict], extra: dict[str, list[str]]) -> list[dict]:
+    """Agrega `target_sections`: la sección esperada más las que traen la misma información
+    (config `sandbox_extra_sections`). Traer cualquiera de ellas cuenta como acierto de búsqueda."""
+    out = []
+    for c in cases:
+        target = c.get("target_section")
+        sections = [target] if target else []
+        sections += [s for s in extra.get(target, []) if s not in sections] if target else []
+        out.append({**c, "target_sections": sections})
+    return out

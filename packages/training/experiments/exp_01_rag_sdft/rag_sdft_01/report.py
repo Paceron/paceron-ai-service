@@ -175,7 +175,7 @@ const steps = D.steps, evals = D.evals;
 const SEGS = ['thinking', 'tool_name', 'argument', 'tool_call_syntax', 'other'];
 const PARTN = {forward: 'aporte forward', reverse: 'aporte reverse', jsd: 'JSD'};
 const SB = [['success', 'éxito'], ['retrieval_hit_within_3', 'sección en ≤3 búsquedas'], ['tool_ok', 'herramienta correcta'],
-            ['close_chat_ok', 'close_chat correcto'], ['syntax_ok', 'sintaxis']];
+            ['close_chat_ok', 'close_chat correcto'], ['syntax_ok', 'sintaxis'], ['syntax_lenient_ok', 'sintaxis sin el </tool_call> final']];
 function drawCharts() {
 lineChart(document.getElementById('c-kl'), [
   {name: 'entrenamiento', c: '--s1', pts: steps.filter(s => s.kl_mean != null).map(s => [s.step, s.kl_mean])},
@@ -203,11 +203,11 @@ let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(dra
 // tabla de evaluaciones
 const frac = v => v ? `${v.ok}/${v.n}` : '—';
 document.getElementById('evt').innerHTML = '<tr><th>paso</th><th>KL apartados</th><th>drift</th><th>sintaxis (ej.)</th><th>herramienta (ej.)</th>' +
-  '<th>éxito sandbox</th><th>sección ≤3</th><th>1ra búsqueda</th><th>herramienta</th><th>por iteración</th><th>close_chat</th><th>sintaxis</th></tr>' +
+  '<th>éxito sandbox</th><th>sección ≤3</th><th>1ra búsqueda</th><th>herramienta</th><th>por iteración</th><th>close_chat</th><th>sintaxis</th><th>sin el &lt;/tool_call&gt; final</th></tr>' +
   evals.map(e => { const x = e.exercises || {}, s = e.sandbox || {};
     return `<tr><td>${e.step}</td><td>${f(x.kl_mean)}</td><td>${f(x.drift_kl)}</td><td>${pct(x.syntax_ok)}</td><td>${pct(x.tool_match)}</td>` +
       `<td>${frac(s.success)}</td><td>${frac(s.retrieval_hit_within_3)}</td><td>${frac(s.retrieval_hit_first)}</td><td>${frac(s.tool_ok)}</td>` +
-      `<td>${s.tool_ok_per_iteration ? s.tool_ok_per_iteration.ok + '/' + s.tool_ok_per_iteration.n : '—'}</td><td>${frac(s.close_chat_ok)}</td><td>${frac(s.syntax_ok)}</td></tr>`; }).join('');
+      `<td>${s.tool_ok_per_iteration ? s.tool_ok_per_iteration.ok + '/' + s.tool_ok_per_iteration.n : '—'}</td><td>${frac(s.close_chat_ok)}</td><td>${frac(s.syntax_ok)}</td><td>${frac(s.syntax_lenient_ok)}</td></tr>`; }).join('');
 
 // explorador
 const recSel = document.getElementById('rec'), segSel = document.getElementById('seg'), colorBy = document.getElementById('colorby');

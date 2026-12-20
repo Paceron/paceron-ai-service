@@ -41,7 +41,9 @@ def load_split(cfg: Config) -> tuple[list[dict], list[dict], list[dict]]:
     system = current_system(cfg)
     if system is not None:
         refresh_system(train + held, system)
-    return train, held, read_jsonl(d / "sandbox_cases.jsonl")
+    from .data import with_extra_sections
+
+    return train, held, with_extra_sections(read_jsonl(d / "sandbox_cases.jsonl"), cfg.sandbox_extra_sections)
 
 
 def current_system(cfg: Config) -> str | None:

@@ -164,6 +164,7 @@ def _eval_row(e: dict) -> dict:
         "sb_success": _rate(sb, "success"), "sb_retrieval3": _rate(sb, "retrieval_hit_within_3"),
         "sb_retrieval1": _rate(sb, "retrieval_hit_first"), "sb_tool": _rate(sb, "tool_ok"),
         "sb_close_chat": _rate(sb, "close_chat_ok"), "sb_syntax": _rate(sb, "syntax_ok"),
+        "sb_syntax_lenient": _rate(sb, "syntax_lenient_ok"),
     }
 
 

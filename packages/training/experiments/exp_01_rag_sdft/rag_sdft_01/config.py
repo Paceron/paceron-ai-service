@@ -86,6 +86,9 @@ class Config:
     eval_at_start: bool = True
     eval_exercises_limit: int = 0  # 0 = todos los ejercicios de evaluación (gradings con KL)
     sandbox_limit: int = 0  # 0 = todos los casos del sandbox
+    # Secciones que traen la misma información que la esperada en un caso del sandbox: traer
+    # cualquiera cuenta como acierto de búsqueda. {sección esperada: [otras secciones válidas]}
+    sandbox_extra_sections: dict[str, list[str]] = field(default_factory=dict)
     embedder_device: str = "cuda"
     index_cache: str = "~/.cache/paceron-ai"
     report_every: int = 8

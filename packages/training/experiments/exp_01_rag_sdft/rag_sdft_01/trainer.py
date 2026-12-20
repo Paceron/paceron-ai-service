@@ -537,5 +537,6 @@ def print_eval(s: dict) -> None:
         print(f"Sandbox ({sb['cases']} casos): éxito {r('success')} · sección en ≤3 búsquedas {r('retrieval_hit_within_3')} "
               f"(1ra: {r('retrieval_hit_first')}) · herramienta {r('tool_ok')} "
               f"(por iteración {sb['tool_ok_per_iteration']['ok']}/{sb['tool_ok_per_iteration']['n']}) · "
-              f"close_chat {r('close_chat_ok')} · sintaxis {r('syntax_ok')}")
+              f"close_chat {r('close_chat_ok')} · sintaxis {r('syntax_ok')} "
+              f"(sin contar el </tool_call> final: {r('syntax_lenient_ok')})")
     print(flush=True)

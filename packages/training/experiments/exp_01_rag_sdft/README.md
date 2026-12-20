@@ -211,11 +211,17 @@ trazas apartadas, las preguntas que DeepSeek no resolvió bien y los escenarios 
 (el smartwatch). Se mide:
 
 - **sección en ≤3 búsquedas:** alguna búsqueda trae la sección esperada en su top 3. También se
-  registra si la trae la primera búsqueda.
+  registra si la trae la primera búsqueda. Si la misma información está en más de una sección,
+  `sandbox_extra_sections` en `config.yaml` las acepta a todas (hoy: "Permitir invitaciones a
+  equipos" está en `cuenta-ajustes` y en `equipos-invitaciones-recibidas`).
 - **herramienta correcta en cada iteración:** `search_docs` mientras busca; `respond` al final de
   una pregunta; `refuse` en los refusals. En "no documentadas" tiene que buscar antes de responder.
 - **close_chat:** `false` en el primer refusal (soft) y `true` en la repregunta (hard).
 - **sintaxis:** cada salida cruda del modelo parsea, incluso las que el agente después reintenta.
+  Como el agente genera en greedy, el reintento suele salir idéntico: una salida mala tira el caso.
+- **sintaxis sin el `</tool_call>` final:** la misma, pero perdonando el cierre que falta. Es el
+  error más común del student (en corrida_7, 191 de 217 salidas rotas): escribe el JSON y corta
+  con `<|im_end|>`. Solo informa; el éxito se sigue calculando con la sintaxis estricta.
 
 El largo del thinking no se mide.
 

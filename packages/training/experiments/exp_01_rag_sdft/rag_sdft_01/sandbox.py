@@ -103,6 +103,14 @@ def syntax_ok(raw: str) -> bool:
         return False
 
 
+def only_missing_close(raw: str) -> bool:
+    """La salida no parsea solo porque le falta el </tool_call> final (el modelo cortó con EOS justo
+    después del JSON). Es el error de formato más común del student: se cuenta aparte."""
+    if syntax_ok(raw) or "<tool_call>" not in raw or "</tool_call>" in raw:
+        return False
+    return syntax_ok(raw.rstrip() + "\n</tool_call>")
+
+
 def check_turn(expect: str, status: str, turn_calls: list[dict]) -> dict:
     """Herramienta correcta en cada iteración y close_chat correcto."""
     if not turn_calls:
@@ -148,11 +156,18 @@ def run_case(agent, client: HFChatClient, case: dict) -> dict:
             break
     all_raw = client.raw_outputs[raw_start:]
     target = case.get("target_section")
+    valid = set(case.get("target_sections") or ([target] if target else []))
     searches = [c for t in turns for c in t["calls"] if c["name"] == "search_docs"]
-    hits = [target in (c["docs"] or []) for c in searches[:3]] if target else []
+    hits = [bool(valid & set(c["docs"] or [])) for c in searches[:3]] if target else []
+    good = [syntax_ok(x) for x in all_raw]
+    missing_close = [only_missing_close(x) for x in all_raw]
     result = {
-        "id": case["id"], "kind": case["kind"], "target_section": target, "turns": turns,
-        "syntax_ok": all(syntax_ok(x) for x in all_raw),
+        "id": case["id"], "kind": case["kind"], "target_section": target,
+        "target_sections": sorted(valid), "turns": turns,
+        "syntax_ok": all(good),
+        # Como syntax_ok, pero perdonando el </tool_call> final que falta: cuánto del error es solo eso.
+        "syntax_lenient_ok": all(g or m for g, m in zip(good, missing_close)),
+        "raw_outputs": len(all_raw), "raw_bad": good.count(False), "raw_missing_close": sum(missing_close),
         "tool_ok": len(turns) == len(case["turns"]) and all(t["tool_ok"] for t in turns),
         "close_chat_ok": (all(t["close_chat_ok"] for t in turns if t["close_chat_ok"] is not None)
                           if any(t["close_chat_ok"] is not None for t in turns) else None),
@@ -186,5 +201,9 @@ def summarize(results: list[dict]) -> dict:
         "tool_ok_per_iteration": {"ok": iters_ok, "n": iters, "rate": round(iters_ok / iters, 4) if iters else None},
         "close_chat_ok": rate("close_chat_ok"),
         "syntax_ok": rate("syntax_ok"),
+        "syntax_lenient_ok": rate("syntax_lenient_ok"),
+        "raw_outputs": {"n": sum(r.get("raw_outputs", 0) for r in results),
+                        "bad": sum(r.get("raw_bad", 0) for r in results),
+                        "missing_close": sum(r.get("raw_missing_close", 0) for r in results)},
         "by_kind": {k: rate("success", [r for r in results if r["kind"] == k]) for k in kinds},
     }

@@ -238,12 +238,12 @@ function renderEvals(evals) {
   const t = $("#tb-evals");
   if (!evals.length) { t.innerHTML = `<tr><td class="muted">Todavía no hay evaluaciones.</td></tr>`; return; }
   const rate = (o) => (o && o.n ? `${o.ok}/${o.n}` : "—");
-  t.innerHTML = `<tr><th>Paso</th><th>KL forward</th><th>KL reverse</th><th>pérdida</th><th>aporte fwd / rev</th><th>drift</th><th>sintaxis</th><th>herramienta</th><th>sandbox éxito</th><th>sección ≤3</th><th>sintaxis sandbox</th><th>duración</th></tr>` +
+  t.innerHTML = `<tr><th>Paso</th><th>KL forward</th><th>KL reverse</th><th>pérdida</th><th>aporte fwd / rev</th><th>drift</th><th>sintaxis</th><th>herramienta</th><th>sandbox éxito</th><th>sección ≤3</th><th>sintaxis sandbox</th><th>sin el &lt;/tool_call&gt;</th><th>duración</th></tr>` +
     evals.map((e) => {
       const x = e.exercises || {}, sb = e.sandbox || {}, lp = x.loss_parts || {};
       return `<tr><td>${e.step}</td><td>${fmt(x.kl_mean, 4)}</td><td>${fmt(x.rkl_mean, 4)}</td><td>${fmt(x.loss, 4)}</td>` +
         `<td>${fmt(lp.forward, 3)} / ${fmt(lp.reverse, 3)}</td><td>${fmt(x.drift_kl, 4)}</td><td>${pct(x.syntax_ok)}</td><td>${pct(x.tool_match)}</td>` +
-        `<td>${rate(sb.success)}</td><td>${rate(sb.retrieval_hit_within_3)}</td><td>${rate(sb.syntax_ok)}</td><td>${fmtTime(e.seconds)}</td></tr>`;
+        `<td>${rate(sb.success)}</td><td>${rate(sb.retrieval_hit_within_3)}</td><td>${rate(sb.syntax_ok)}</td><td>${rate(sb.syntax_lenient_ok)}</td><td>${fmtTime(e.seconds)}</td></tr>`;
     }).join("");
 }
 

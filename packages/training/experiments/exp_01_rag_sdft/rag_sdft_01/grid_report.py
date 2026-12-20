@@ -65,7 +65,7 @@ const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'
 const M=[
  ['sb_success','Sandbox: éxito',1,'pct'],['sb_retrieval3','Sandbox: sección en ≤3 búsquedas',1,'pct'],
  ['sb_tool','Sandbox: herramienta correcta',1,'pct'],['sb_close_chat','Sandbox: close_chat',1,'pct'],
- ['sb_syntax','Sandbox: sintaxis',1,'pct'],['ex_tool','Ejercicios: herramienta = demo',1,'pct'],
+ ['sb_syntax','Sandbox: sintaxis',1,'pct'],['sb_syntax_lenient','Sandbox: sintaxis sin contar el </tool_call> final',1,'pct'],['ex_tool','Ejercicios: herramienta = demo',1,'pct'],
  ['eval_loss','Pérdida en evaluación',-1,'num'],['eval_kl','KL forward en evaluación',-1,'num'],
  ['eval_rkl','KL reverse en evaluación',-1,'num'],['drift_kl','Drift KL(base‖student)',0,'num']];
 const fmt=(v,k)=>v==null?'—':k==='pct'?Math.round(100*v)+' %':v.toFixed(4);

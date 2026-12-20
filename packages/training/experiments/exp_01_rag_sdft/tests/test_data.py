@@ -63,6 +63,16 @@ def test_sandbox_cases_use_held_traces_and_untrained_questions():
     assert cases[2]["target_section"] is None and [t["expect"] for t in cases[2]["turns"]] == ["refused", "closed"]
 
 
+def test_extra_sections_widen_the_valid_targets_of_a_case():
+    from rag_sdft_01.data import with_extra_sections
+
+    cases = [{"id": "eval:a", "target_section": "a"}, {"id": "eval:b", "target_section": "b"},
+             {"id": "refusals:x", "target_section": None}]
+    out = with_extra_sections(cases, {"a": ["a2", "a"]})
+    assert out[0]["target_sections"] == ["a", "a2"]
+    assert out[1]["target_sections"] == ["b"] and out[2]["target_sections"] == []
+
+
 def test_refresh_system_replaces_only_the_system_message():
     from rag_sdft_01.run import refresh_system
 
