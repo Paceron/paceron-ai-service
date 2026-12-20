@@ -34,6 +34,7 @@ import yaml
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import grading_log as glog
@@ -512,6 +513,11 @@ def create_app(token: str, config_path: str | Path | None = None, launcher=popen
         return {**out, "adapter": body.adapter, "max_new_tokens": max_new, "temperature": body.temperature,
                 "top_p": body.top_p, "seed": body.seed}
 
+    # La página del monitor, desde el mismo origen: sirve para abrirla desde el celular con una sola
+    # dirección (túnel o red local). La página no tiene nada secreto; la API sigue pidiendo el token.
+    page = REPO_ROOT / "apps" / "training-monitor"
+    if page.is_dir():
+        app.mount("/", StaticFiles(directory=page, html=True), name="monitor")
     return app
 
 

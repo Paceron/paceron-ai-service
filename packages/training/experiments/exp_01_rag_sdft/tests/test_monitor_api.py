@@ -288,3 +288,11 @@ def test_resume_grid_relaunches_step_05_with_resume(env, monkeypatch):
     spec = yaml.safe_load(open(cmd[cmd.index("--grid") + 1], encoding="utf-8"))
     assert spec["grid"] == {"ema_decay": [0.9, 0.99]} and spec["common"] == {"steps": 4}
     assert log.name == "cortada.log" and r.json()["pending"] == ["ema0.99"]
+
+
+def test_serves_the_monitor_page_without_token_but_not_the_api(env):
+    client, _, _ = env
+    r = client.get("/")
+    assert r.status_code == 200 and "Monitor de entrenamiento" in r.text
+    assert client.get("/app.js").status_code == 200
+    assert client.get("/api/runs").status_code == 401

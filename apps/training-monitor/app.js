@@ -618,5 +618,8 @@ $("#btn-grid-resume").addEventListener("click", async () => {
 window.addEventListener("resize", () => { if (S.detail) renderRun(); });
 
 const savedUrl = sessionStorage.getItem("monitor.url"), savedToken = sessionStorage.getItem("monitor.token");
+// Servida por la propia API (celular, túnel): la API está en el mismo origen.
+// Abierta desde un archivo o desde el servidor local de la PC (8300): por el túnel SSH en 8200.
 if (savedUrl) $("#api-url").value = savedUrl;
+else if (location.protocol.startsWith("http") && location.port !== "8300") $("#api-url").value = location.origin;
 if (savedToken) { $("#api-token").value = savedToken; connect(); }
