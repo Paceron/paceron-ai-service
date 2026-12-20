@@ -144,5 +144,5 @@ def test_stopping_a_grid_cancels_the_running_ones_and_skips_the_rest(tmp_path):
     res = launch([{"label": "a", "cmd": slow}, {"label": "b", "cmd": slow}], parallel=1, log_dir=tmp_path,
                  poll_seconds=0.05, should_stop=lambda: time.time() - t0 > 0.5)
     assert time.time() - t0 < 15
-    assert [r["label"] for r in res] == ["a"] and res[0]["returncode"] != 0
+    assert [r["label"] for r in res] == ["a"] and res[0]["returncode"] != 0 and res[0]["cancelled"]
     assert not (tmp_path / "b.log").exists()

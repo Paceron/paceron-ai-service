@@ -138,7 +138,10 @@ def launch(jobs: list[dict], parallel: int, log_dir: Path, on_finish=None, poll_
             running.remove(item)
             res = {"label": job["label"], "returncode": code, "minutes": round((time.time() - t0) / 60, 1)}
             results.append(res)
-            print(f"{'✓' if code == 0 else '✗'} {job['label']} en {res['minutes']} min"
+            if stopping:
+                res["cancelled"] = True
+            mark = "■" if stopping else "✓" if code == 0 else "✗"
+            print(f"{mark} {job['label']} {'cancelada ' if stopping else ''}en {res['minutes']} min"
                   + ("" if code == 0 else f" (código {code}, ver {log_dir / (job['label'] + '.log')})"), flush=True)
             if on_finish:
                 on_finish(res)

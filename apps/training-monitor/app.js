@@ -322,11 +322,17 @@ function renderGrid() {
     (g.launcher_alive ? " · corriendo" : g.pending ? ` · parada, faltan ${g.pending}` : " · terminada");
   $("#btn-grid-report").disabled = !g.has_report;
   const cancel = $("#btn-grid-cancel"), resume = $("#btn-grid-resume");
+  // Los botones quedan deshabilitados mientras se procesa el pedido; se rearman cuando cambia la grilla
+  // elegida o cuando el lanzador arranca o termina (cancelar una vez, retomar y volver a cancelar).
+  const state = `${g.name}|${g.launcher_alive}`;
+  if (cancel.dataset.state !== state) {
+    cancel.disabled = false; cancel.textContent = "Cancelar grilla";
+    resume.disabled = false;
+    cancel.dataset.state = state;
+  }
   cancel.hidden = !g.launcher_alive;
-  if (!cancel.hidden && cancel.dataset.grid !== g.name) { cancel.disabled = false; cancel.textContent = "Cancelar grilla"; }
-  cancel.dataset.grid = g.name;
   resume.hidden = g.launcher_alive || !g.pending;
-  resume.textContent = `Retomar (${g.pending} sin terminar)`;
+  if (!resume.disabled) resume.textContent = `Retomar (${g.pending} sin terminar)`;
   const rows = g.runs.map((r) => {
     const st = r.status;
     const f = st && st.fraction != null ? st.fraction : 0;
@@ -560,8 +566,7 @@ $("#btn-grid-resume").addEventListener("click", async () => {
   if (!confirm(`¿Retomar ${name}?\n\nLas terminadas quedan como están. Las cortadas se apartan (no se borran) y se vuelven a correr desde cero.`)) return;
   b.disabled = true;
   try { const r = await postLaunch(`/api/grids/${enc(name)}/resume`, {}); b.textContent = `Retomada: ${r.pending.length} por correr`; }
-  catch (err) { alert(err.message); }
-  finally { setTimeout(() => { b.disabled = false; }, 3000); }
+  catch (err) { alert(err.message); b.disabled = false; }
 });
 window.addEventListener("resize", () => { if (S.detail) renderRun(); });
 
