@@ -12,9 +12,14 @@ grid_report.html para compararlas.
 
     # solo rehacer la comparación
     ... step_05_grid.py --report grid-20261220-101500
+
+Cancelar: SIGTERM a este proceso (el monitor lo hace con "Cancelar grilla"). No lanza ninguna más y
+cancela las que están corriendo, que guardan lo hecho. Después se retoma con --resume.
 """
 
 import json
+import os
+import signal
 import sys
 from pathlib import Path
 
@@ -80,12 +85,15 @@ def main() -> None:
     grid_dir.mkdir(parents=True, exist_ok=True)
     (grid_dir / "grid.json").write_text(json.dumps(
         {"name": name, "grid": spec.grid, "common": spec.common, "parallel": parallel,
-         "config": str(args.config), "overrides": args.overrides,
+         "config": str(args.config), "overrides": args.overrides, "launcher_pid": os.getpid(),
          "runs": [{"label": it["label"], "overrides": it["overrides"]} for it in plan(spec, name)]},
         indent=2, ensure_ascii=False), encoding="utf-8")
 
     print("Preparando el índice del RAG (una sola vez)…", flush=True)
     warm_index(base)
+
+    stop = {"asked": False}
+    signal.signal(signal.SIGTERM, lambda signum, frame: stop.update(asked=True))
 
     train_script = str(EXPERIMENT_DIR / "step_03_train.py")
     jobs = [{"label": it["label"],
@@ -94,10 +102,14 @@ def main() -> None:
             for it in items]
     results = launch(jobs, parallel, grid_dir / "logs", on_finish=lambda _: build_grid_report(grid_dir),
                      stagger_seconds=float(spec.stagger_seconds) if parallel > 1 else 0.0,
+                     should_stop=lambda: stop["asked"],
                      on_tick=lambda: print("\n" + "\n".join(grid_lines(grid_dir)) + "\n", flush=True))
     report = build_grid_report(grid_dir)
     failed = [r["label"] for r in results if r["returncode"] != 0]
-    print(f"\nListo. Comparación: {report}")
+    print(f"\n{'Cancelada' if stop['asked'] else 'Listo'}. Comparación: {report}")
+    if stop["asked"]:
+        print(f"Retomá con --resume {name}")
+        sys.exit(1)
     if failed:
         print(f"Fallaron {len(failed)}: {', '.join(failed)}. Retomá con --resume {name}")
         sys.exit(1)

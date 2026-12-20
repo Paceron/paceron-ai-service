@@ -163,7 +163,7 @@ function renderRuns() {
     const done = x.runs.filter((r) => isFinal(r.status)).length;
     const sel = S.sel && S.sel.kind === "grid" && S.sel.name === x.name ? "sel" : "";
     return `<div class="grid-item"><div class="run-item ${sel}" data-grid="${x.name}"><div class="name">▦ ${x.name}</div>` +
-      `<div class="meta">grilla · ${done}/${x.runs.length} terminadas</div></div>` +
+      `<div class="meta">grilla · ${done}/${x.runs.length} terminadas${x.launcher_alive ? " · corriendo" : ""}</div></div>` +
       `<div class="children">${x.runs.map((r) => runItem(r, true)).join("")}</div></div>`;
   }).join("");
   box.querySelectorAll("[data-run]").forEach((n) => n.addEventListener("click", () => select({ kind: "run", name: n.dataset.run })));
@@ -318,8 +318,15 @@ function renderGrid() {
   const g = S.runs.find((x) => x.kind === "grid" && x.name === S.sel.name);
   if (!g) return;
   $("#grid-name").textContent = g.name;
-  $("#grid-sub").textContent = `${Object.entries(g.grid || {}).map(([k, v]) => `${k}: ${v.join(", ")}`).join(" · ")} · de a ${g.parallel}`;
+  $("#grid-sub").textContent = `${Object.entries(g.grid || {}).map(([k, v]) => `${k}: ${v.join(", ")}`).join(" · ")} · de a ${g.parallel}` +
+    (g.launcher_alive ? " · corriendo" : g.pending ? ` · parada, faltan ${g.pending}` : " · terminada");
   $("#btn-grid-report").disabled = !g.has_report;
+  const cancel = $("#btn-grid-cancel"), resume = $("#btn-grid-resume");
+  cancel.hidden = !g.launcher_alive;
+  if (!cancel.hidden && cancel.dataset.grid !== g.name) { cancel.disabled = false; cancel.textContent = "Cancelar grilla"; }
+  cancel.dataset.grid = g.name;
+  resume.hidden = g.launcher_alive || !g.pending;
+  resume.textContent = `Retomar (${g.pending} sin terminar)`;
   const rows = g.runs.map((r) => {
     const st = r.status;
     const f = st && st.fraction != null ? st.fraction : 0;
@@ -340,6 +347,81 @@ async function openLaunch() {
   if (!S.config) {
     try { S.config = await (await api("/api/config")).json(); } catch (err) { $("#single-msg").textContent = err.message; return; }
     buildFields();
+  }
+  fillBases();
+}
+
+// -- grilla: basar en una corrida y estimar ---------------------------------------------------
+const BASE_SKIP = new Set(["run_name", "eval_at_start"]);  // la grilla decide quién evalúa el paso 0
+
+function allRuns() {
+  return S.runs.flatMap((x) => (x.kind === "grid" ? x.runs.filter((r) => !r.queued) : [x]));
+}
+
+function fillBases() {
+  const sel = $("#form-grid").base, keep = sel.value;
+  const runs = allRuns();
+  sel.innerHTML = `<option value="">config.yaml (sin cambios)</option>` +
+    runs.map((r) => `<option value="${r.name}">${r.name} · ${statusLine(r.status)}</option>`).join("");
+  const done = runs.find((r) => r.status && r.status.phase === "terminada");
+  sel.value = keep && runs.some((r) => r.name === keep) ? keep : done ? done.name : "";
+  applyBase();
+}
+
+function fmtValue(v) { return v !== null && typeof v === "object" ? JSON.stringify(v) : String(v); }
+
+async function applyBase() {
+  const form = $("#form-grid"), name = form.base.value;
+  S.gridBase = null;
+  if (!name) { form.common.value = ""; updateGridPlan(); return; }
+  try {
+    const d = await (await api(`/api/runs/${enc(name)}`)).json();
+    if (form.base.value !== name) return;  // cambió mientras cargaba
+    let gridKeys = [];
+    try { gridKeys = Object.keys(parseLines(form.grid.value, true)); } catch { /* se avisa en el plan */ }
+    const def = S.config.defaults;
+    const lines = S.config.editable
+      .filter((k) => k in d.config && !BASE_SKIP.has(k) && !gridKeys.includes(k) && JSON.stringify(d.config[k]) !== JSON.stringify(def[k]))
+      .map((k) => `${k}: ${fmtValue(d.config[k])}`);
+    form.common.value = lines.join("\n");
+    S.gridBase = { name, secPerStep: d.status && d.status.sec_per_step, steps: d.config.steps, evalEvery: d.config.eval_every };
+  } catch (err) { form.common.value = ""; $("#grid-plan").textContent = `No pude leer ${name}: ${err.message}`; return; }
+  updateGridPlan();
+}
+
+function updateGridPlan() {
+  const form = $("#form-grid"), out = $("#grid-plan");
+  let grid, common;
+  try { grid = parseLines(form.grid.value, true); common = parseLines(form.common.value, false); }
+  catch (err) { out.className = "small err"; out.textContent = err.message; return; }
+  const clash = Object.keys(grid).filter((k) => k in common);
+  if (clash.length) { out.className = "small err"; out.textContent = `${clash.join(", ")} está en la grilla y en los fijos: dejalo en uno solo.`; return; }
+  const n = Object.values(grid).reduce((a, v) => a * v.length, 1);
+  const steps = common.steps ?? S.config.defaults.steps;
+  const parallel = Math.max(1, Number(form.parallel.value) || 1);
+  let text = `${n} corrida${n === 1 ? "" : "s"} × ${steps} pasos.`;
+  const b = S.gridBase;
+  if (b && b.secPerStep) {
+    text += ` Con los ${b.secPerStep} s/paso de ${b.name}: ~${fmtTime((n * steps * b.secPerStep) / parallel)} sin contar las evaluaciones` +
+      (["queries_per_batch", "steps"].some((k) => k in grid) ? " (cambiar queries_per_batch cambia el s/paso)." : ".");
+  }
+  if (parallel > 1) {
+    const ckpt = common.gradient_checkpointing ?? S.config.defaults.gradient_checkpointing;
+    text += ckpt === false
+      ? ` Ojo: sin gradient_checkpointing cada corrida llega a ~22 GB al puntuar; de a ${parallel} no entra en 24 GB.`
+      : ` Ojo: cada corrida usa ~11 GB al generar; de a ${parallel} puede quedarse sin VRAM.`;
+    out.className = "small warn";
+  } else out.className = "small muted";
+  out.textContent = text;
+}
+
+// POST de lanzamiento: si la GPU está ocupada, pregunta y reintenta con force.
+async function postLaunch(path, body) {
+  const send = (b) => api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) });
+  try { return await (await send(body)).json(); }
+  catch (err) {
+    if (!err.message.startsWith("Ya hay un entrenamiento") || !confirm(`${err.message}\n\n¿Lanzar igual?`)) throw err;
+    return (await send({ ...body, force: true })).json();
   }
 }
 
@@ -382,7 +464,7 @@ async function submitSingle(e) {
   const run_name = form.run_name.value.trim();
   msg.className = "msg"; msg.textContent = "lanzando…";
   try {
-    const r = await (await api("/api/runs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ run_name, overrides }) })).json();
+    const r = await postLaunch("/api/runs", { run_name, overrides });
     msg.className = "msg ok";
     msg.textContent = `Lanzada (pid ${r.pid}). Cambios: ${Object.keys(overrides).length ? JSON.stringify(overrides) : "ninguno"}. Aparece en la lista en unos segundos.`;
     waitFor(run_name, "run");
@@ -397,7 +479,10 @@ function parseLines(text, list) {
     const i = line.indexOf(":");
     if (i < 0) throw new Error(`falta ":" en "${line}"`);
     const k = line.slice(0, i).trim(), v = line.slice(i + 1);
-    out[k] = list ? v.split(",").map(parseScalar).filter((x) => x !== null) : parseScalar(v);
+    const t = v.trim();
+    if (!list && (t.startsWith("{") || t.startsWith("["))) {
+      try { out[k] = JSON.parse(t); } catch { throw new Error(`${k}: JSON inválido`); }
+    } else out[k] = list ? v.split(",").map(parseScalar).filter((x) => x !== null) : parseScalar(v);
   }
   return out;
 }
@@ -412,7 +497,7 @@ async function submitGrid(e) {
   } catch (err) { msg.className = "msg err"; msg.textContent = err.message; return; }
   msg.className = "msg"; msg.textContent = "lanzando…";
   try {
-    const r = await (await api("/api/grids", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).json();
+    const r = await postLaunch("/api/grids", body);
     msg.className = "msg ok";
     msg.textContent = `Lanzada (pid ${r.pid}): ${r.runs.length} corridas — ${r.runs.join(", ")}`;
     waitFor(body.name, "grid");
@@ -457,6 +542,27 @@ document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () 
 }));
 $("#form-single").addEventListener("submit", submitSingle);
 $("#form-grid").addEventListener("submit", submitGrid);
+$("#form-grid").base.addEventListener("change", applyBase);
+for (const n of ["grid", "common", "parallel"]) $("#form-grid")[n].addEventListener("input", updateGridPlan);
+$("#btn-grid-cancel").addEventListener("click", async () => {
+  if (!S.sel || S.sel.kind !== "grid") return;
+  const name = S.sel.name;
+  if (!confirm(`¿Cancelar la grilla ${name}?\n\nNo se lanzan más corridas y las que están corriendo cortan antes del próximo ejercicio ` +
+               "y guardan lo hecho. Después la podés retomar: rehace solo las que no terminaron.")) return;
+  const b = $("#btn-grid-cancel");
+  b.disabled = true; b.textContent = "Cancelando…";
+  try { await api(`/api/grids/${enc(name)}/cancel`, { method: "POST" }); }
+  catch (err) { alert(err.message); b.disabled = false; b.textContent = "Cancelar grilla"; }
+});
+$("#btn-grid-resume").addEventListener("click", async () => {
+  if (!S.sel || S.sel.kind !== "grid") return;
+  const name = S.sel.name, b = $("#btn-grid-resume");
+  if (!confirm(`¿Retomar ${name}?\n\nLas terminadas quedan como están. Las cortadas se apartan (no se borran) y se vuelven a correr desde cero.`)) return;
+  b.disabled = true;
+  try { const r = await postLaunch(`/api/grids/${enc(name)}/resume`, {}); b.textContent = `Retomada: ${r.pending.length} por correr`; }
+  catch (err) { alert(err.message); }
+  finally { setTimeout(() => { b.disabled = false; }, 3000); }
+});
 window.addEventListener("resize", () => { if (S.detail) renderRun(); });
 
 const savedUrl = sessionStorage.getItem("monitor.url"), savedToken = sessionStorage.getItem("monitor.token");

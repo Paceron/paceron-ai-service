@@ -94,18 +94,30 @@ def set_aside_incomplete(run_dir: Path) -> Path | None:
 
 
 def launch(jobs: list[dict], parallel: int, log_dir: Path, on_finish=None, poll_seconds: float = 5.0,
-           stagger_seconds: float = 0.0, on_tick=None, tick_seconds: float = 60.0) -> list[dict]:
+           stagger_seconds: float = 0.0, on_tick=None, tick_seconds: float = 60.0, should_stop=None) -> list[dict]:
     """Corre `jobs` ({label, cmd}) de a `parallel` procesos. Cada uno escribe su consola en log_dir/<label>.log.
 
     Cada proceso va a su ritmo (uno puede estar evaluando mientras otro entrena): apenas termina uno,
     arranca el siguiente. `stagger_seconds` separa los arranques para que no carguen el modelo todos a
-    la vez (es cuando más RAM usan)."""
+    la vez (es cuando más RAM usan).
+
+    Si `should_stop()` da True (la grilla se canceló): no arranca ninguna más y les manda SIGTERM a las
+    que están corriendo, que cortan en un punto seguro y guardan lo hecho (ver trainer.py)."""
     log_dir.mkdir(parents=True, exist_ok=True)
     env = {**os.environ, "PYTORCH_CUDA_ALLOC_CONF": os.environ.get("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True"),
            "PYTHONIOENCODING": "utf-8"}
     pending, running, results = list(jobs), [], []
     last_start, last_tick = float("-inf"), time.time()
+    stopping = False
     while pending or running:
+        if not stopping and should_stop and should_stop():
+            stopping = True
+            if pending:
+                print(f"■ Grilla cancelada: no se lanzan {', '.join(j['label'] for j in pending)}", flush=True)
+            pending.clear()
+            for job, proc, _, _ in running:
+                print(f"■ cancelando {job['label']} (pid {proc.pid})", flush=True)
+                proc.terminate()
         if on_tick and time.time() - last_tick >= tick_seconds:
             last_tick = time.time()
             on_tick()

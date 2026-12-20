@@ -134,3 +134,15 @@ def test_progress_estimates_and_grid_view(tmp_path):
                                               encoding="utf-8")
     lines = grid_lines(tmp_path / "g")
     assert "1 terminadas" in lines[0] and "1 en cola" in lines[0] and any("en cola" in x for x in lines[2:])
+
+
+def test_stopping_a_grid_cancels_the_running_ones_and_skips_the_rest(tmp_path):
+    import time
+
+    slow = [sys.executable, "-c", "import time; time.sleep(30)"]
+    t0 = time.time()
+    res = launch([{"label": "a", "cmd": slow}, {"label": "b", "cmd": slow}], parallel=1, log_dir=tmp_path,
+                 poll_seconds=0.05, should_stop=lambda: time.time() - t0 > 0.5)
+    assert time.time() - t0 < 15
+    assert [r["label"] for r in res] == ["a"] and res[0]["returncode"] != 0
+    assert not (tmp_path / "b.log").exists()

@@ -227,3 +227,8 @@ button.primary:disabled { opacity: .45; cursor: default; }
   .side { position: static; max-height: none; border-right: 0; border-bottom: 1px solid var(--border); }
   .grid2 { grid-template-columns: 1fr; }
 }
+
+/* línea de plan de la grilla: cuántas corridas, cuánto tarda, avisos de VRAM */
+#grid-plan { margin: 6px 0 0; }
+#grid-plan.err { color: var(--bad); }
+#grid-plan.warn { color: var(--warn, var(--bad)); }

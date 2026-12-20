@@ -50,6 +50,26 @@ def env(tmp_path):
 KILLED: list[int] = []
 
 
+def stop_prueba(runs):
+    """La corrida del fixture figura entrenando (pid de este proceso): la marca cancelada para que la GPU quede libre."""
+    p = Progress(runs / "prueba", steps=4, eval_every=0, eval_at_start=True, echo=False)
+    p.step_done(1, 10.0)
+    p.cancel()
+
+
+def make_grid(runs, name="g0", launcher_pid=None, done=("ema0.9",)):
+    g = runs / name
+    for lab in ("ema0.9", "ema0.99"):
+        (g / lab).mkdir(parents=True)
+        (g / lab / "config.json").write_text("{}", encoding="utf-8")
+        if lab in done:
+            (g / lab / "adapter").mkdir()
+    (g / "grid.json").write_text(json.dumps({
+        "name": name, "parallel": 1, "grid": {"ema_decay": [0.9, 0.99]}, "common": {"steps": 4}, "overrides": [],
+        "launcher_pid": launcher_pid, "runs": [{"label": "ema0.9"}, {"label": "ema0.99"}]}), encoding="utf-8")
+    return g
+
+
 def test_token_explorer_is_built_while_the_run_is_going(env):
     client, runs, _ = env
     run = runs / "prueba"
@@ -168,7 +188,8 @@ def test_report_is_served(env):
 
 
 def test_launch_run_validates_and_calls_step_03(env):
-    client, _, launched = env
+    client, runs, launched = env
+    stop_prueba(runs)
     r = client.post("/api/runs", headers=H, json={"run_name": "nueva", "overrides": {
         "steps": 16, "lora_r": 16, "ema_decay": 0.99, "learning_rate": 1e-4}})
     assert r.status_code == 200, r.text
@@ -193,6 +214,7 @@ def test_launch_run_rejects_bad_requests(env, body, code):
 
 def test_launch_grid_writes_spec_and_calls_step_05(env):
     client, runs, launched = env
+    stop_prueba(runs)
     r = client.post("/api/grids", headers=H, json={"name": "g1", "parallel": 2, "common": {"steps": 16},
                                                    "grid": {"ema_decay": [0.9, 0.99], "learning_rate": [1e-4]}})
     assert r.status_code == 200, r.text
@@ -207,3 +229,62 @@ def test_config_lists_defaults_and_locked_keys(env):
     client, _, _ = env
     c = client.get("/api/config", headers=H).json()
     assert "output_dir" in c["locked"] and "learning_rate" in c["editable"] and c["defaults"]["loss"] == "mixed"
+
+
+def test_does_not_launch_on_a_busy_gpu_unless_forced(env):
+    client, _, launched = env  # "prueba" está entrenando
+    r = client.post("/api/runs", headers=H, json={"run_name": "otra", "overrides": {}})
+    assert r.status_code == 409 and "prueba" in r.json()["detail"] and launched == []
+    g = {"name": "g1", "grid": {"ema_decay": [0.9]}}
+    assert client.post("/api/grids", headers=H, json=g).status_code == 409 and launched == []
+    assert client.post("/api/runs", headers=H, json={"run_name": "otra", "overrides": {}, "force": True}).status_code == 200
+    assert client.post("/api/grids", headers=H, json={**g, "force": True}).status_code == 200
+    assert len(launched) == 2
+
+
+def test_grid_shows_whether_its_launcher_is_running(env, monkeypatch):
+    import rag_sdft_01.monitor_api as m
+
+    client, runs, _ = env
+    make_grid(runs, "viva", launcher_pid=111)
+    make_grid(runs, "muerta", launcher_pid=222)
+    make_grid(runs, "vieja")  # lanzada antes de que grid.json guardara el pid
+    monkeypatch.setattr(m, "pid_alive", lambda pid: pid == 111)
+    items = {x["name"]: x for x in client.get("/api/runs", headers=H).json()}
+    assert items["viva"]["launcher_alive"] is True
+    assert items["muerta"]["launcher_alive"] is False and items["vieja"]["launcher_alive"] is False
+    assert items["muerta"]["pending"] == 1
+
+
+def test_cancel_grid_signals_its_launcher(env, monkeypatch):
+    import rag_sdft_01.monitor_api as m
+
+    client, runs, _ = env
+    make_grid(runs, "viva", launcher_pid=111)
+    make_grid(runs, "muerta", launcher_pid=222)
+    monkeypatch.setattr(m, "pid_alive", lambda pid: pid == 111)
+    assert client.post("/api/grids/viva/cancel").status_code == 401
+    assert client.post("/api/grids/viva/cancel", headers=H).status_code == 200 and KILLED == [111]
+    assert client.post("/api/grids/muerta/cancel", headers=H).status_code == 409
+    assert client.post("/api/grids/nada/cancel", headers=H).status_code == 404
+    assert KILLED == [111]
+
+
+def test_resume_grid_relaunches_step_05_with_resume(env, monkeypatch):
+    import rag_sdft_01.monitor_api as m
+
+    client, runs, launched = env
+    stop_prueba(runs)
+    make_grid(runs, "cortada", launcher_pid=222)  # sin el yaml de grids/: se arma desde grid.json
+    make_grid(runs, "viva", launcher_pid=111)
+    make_grid(runs, "completa", launcher_pid=333, done=("ema0.9", "ema0.99"))
+    monkeypatch.setattr(m, "pid_alive", lambda pid: pid == 111)
+    assert client.post("/api/grids/viva/resume", headers=H, json={}).status_code == 409
+    assert client.post("/api/grids/completa/resume", headers=H, json={}).status_code == 409
+    r = client.post("/api/grids/cortada/resume", headers=H, json={})
+    assert r.status_code == 200, r.text
+    cmd, log = launched[0]
+    assert cmd[1].endswith("step_05_grid.py") and cmd[cmd.index("--resume") + 1] == "cortada"
+    spec = yaml.safe_load(open(cmd[cmd.index("--grid") + 1], encoding="utf-8"))
+    assert spec["grid"] == {"ema_decay": [0.9, 0.99]} and spec["common"] == {"steps": 4}
+    assert log.name == "cortada.log" and r.json()["pending"] == ["ema0.99"]

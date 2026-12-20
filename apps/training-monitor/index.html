@@ -100,7 +100,11 @@
   <section id="view-grid" class="content" hidden>
     <div class="run-head">
       <div><h1 id="grid-name"></h1><div id="grid-sub" class="muted"></div></div>
-      <div class="actions"><button id="btn-grid-report" type="button">Comparación de la grilla</button></div>
+      <div class="actions">
+        <button id="btn-grid-report" type="button">Comparación de la grilla</button>
+        <button id="btn-grid-resume" type="button" hidden>Retomar</button>
+        <button id="btn-grid-cancel" type="button" class="danger" hidden>Cancelar grilla</button>
+      </div>
     </div>
     <div id="grid-runs" class="card"></div>
   </section>
@@ -133,17 +137,18 @@
     </form>
     <form id="form-grid" class="card form" hidden>
       <label class="wide">Nombre de la grilla <input name="name" required pattern="[A-Za-z0-9][A-Za-z0-9._\-]{0,79}" placeholder="grid-ema-lr"></label>
+      <label class="wide">Basar en <select name="base"></select></label>
+      <p class="muted small">Copia a "Fijos para todas" lo que esa corrida cambió respecto de config.yaml (salvo lo que varía la grilla).</p>
       <div class="fields">
         <label>A la vez en la GPU <input name="parallel" type="number" min="1" value="1"></label>
         <label>Segundos entre arranques <input name="stagger_seconds" type="number" min="0" value="60"></label>
       </div>
       <p class="muted small">Valores a combinar: uno por línea, <code>clave: valor1, valor2, …</code>. Se prueban todas las combinaciones.</p>
-      <textarea name="grid" rows="4" spellcheck="false">ema_decay: 0.957, 0.99, 0.997
-learning_rate: 1e-5, 1e-4, 2e-4</textarea>
+      <textarea name="grid" rows="4" spellcheck="false">learning_rate: 2e-5, 5e-5, 1e-4
+ema_decay: 0.97, 0.982, 0.99</textarea>
       <p class="muted small">Fijos para todas: uno por línea, <code>clave: valor</code>.</p>
-      <textarea name="common" rows="3" spellcheck="false">steps: 32
-eval_every: 16
-embedder_device: cpu</textarea>
+      <textarea name="common" rows="6" spellcheck="false"></textarea>
+      <p id="grid-plan" class="small"></p>
       <div class="form-foot"><button type="submit">Lanzar grilla</button><span id="grid-msg" class="msg"></span></div>
     </form>
   </section>

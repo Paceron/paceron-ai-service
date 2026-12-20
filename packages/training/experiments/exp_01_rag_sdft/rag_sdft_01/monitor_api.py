@@ -11,6 +11,9 @@
   solo si se pide (`force`) y entra en la VRAM libre.
 - Explorador de tokens: se arma en el momento con lo que haya (no hace falta esperar a report_every).
 - Cancelar una corrida: SIGTERM a su proceso; corta en un punto seguro y guarda todo (ver trainer.py).
+- Grillas: cancelar = SIGTERM al lanzador (step_05_grid.py), que no lanza más y cancela las que corren;
+  retomar = step_05_grid.py --resume (rehace solo las que no terminaron).
+- Una GPU, un entrenamiento: no se lanza nada si ya hay uno corriendo, salvo que se pida `force`.
 """
 
 from __future__ import annotations
@@ -36,7 +39,7 @@ from pydantic import BaseModel, Field
 from . import grading_log as glog
 from . import playground as pg
 from .config import EXPERIMENT_DIR, REPO_ROOT, Config, load_config
-from .grid import _yaml_value, load_grid, plan
+from .grid import _yaml_value, is_done, load_grid, plan
 from .progress import FINAL_PHASES, pid_alive, run_status
 from .progress import read as read_progress
 from .report import build_report
@@ -51,6 +54,7 @@ SUMMARY_KEYS = ("steps", "lora_r", "ema_decay", "learning_rate", "loss", "loss_m
 class LaunchRun(BaseModel):
     run_name: str
     overrides: dict = Field(default_factory=dict)
+    force: bool = False  # lanzar aunque haya otro entrenamiento en la GPU
 
 
 class Generate(BaseModel):
@@ -75,6 +79,11 @@ class LaunchGrid(BaseModel):
     stagger_seconds: float = 60.0
     common: dict = Field(default_factory=dict)
     grid: dict
+    force: bool = False
+
+
+class ResumeGrid(BaseModel):
+    force: bool = False
 
 
 def popen_launcher(cmd: list[str], log_path: Path) -> int:
@@ -88,9 +97,10 @@ def popen_launcher(cmd: list[str], log_path: Path) -> int:
 
 
 def terminate(pid: int) -> None:
-    """SIGTERM a una corrida, solo si ese pid sigue siendo step_03_train.py (no otro proceso que reusó el pid)."""
+    """SIGTERM a una corrida o a una grilla, solo si ese pid sigue siendo step_03_train.py o
+    step_05_grid.py (no otro proceso que reusó el pid)."""
     cmdline = Path(f"/proc/{pid}/cmdline")
-    if cmdline.exists() and b"step_03_train" not in cmdline.read_bytes():
+    if cmdline.exists() and not any(x in cmdline.read_bytes() for x in (b"step_03_train", b"step_05_grid")):
         raise ProcessLookupError(pid)
     os.kill(pid, signal.SIGTERM)
 
@@ -158,9 +168,12 @@ def create_app(token: str, config_path: str | Path | None = None, launcher=popen
                     c = d / r["label"]
                     children.append(summary(c, f"{d.name}/{r['label']}") if (c / "config.json").exists()
                                     else {"kind": "run", "name": f"{d.name}/{r['label']}", "queued": True})
+                pid = meta.get("launcher_pid")
                 items.append({"kind": "grid", "name": d.name, "grid": meta.get("grid"), "common": meta.get("common"),
                               "parallel": meta.get("parallel"), "runs": children, "mtime": _mtime(d),
-                              "has_report": (d / "grid_report.html").exists()})
+                              "has_report": (d / "grid_report.html").exists(),
+                              "launcher_alive": isinstance(pid, int) and pid_alive(pid),
+                              "pending": sum(not is_done(d / r["label"]) for r in meta.get("runs", []))})
             elif (d / "config.json").exists():
                 items.append(summary(d, d.name))
         return sorted(items, key=lambda x: x["mtime"], reverse=True)
@@ -288,6 +301,7 @@ def create_app(token: str, config_path: str | Path | None = None, launcher=popen
             raise HTTPException(409, f"Ya existe la corrida {body.run_name}")
         sets = check_overrides(body.overrides) + [f"run_name={body.run_name}"]
         validate(sets)
+        ensure_gpu_free(body.force)
         cmd = [sys.executable, str(EXPERIMENT_DIR / "step_03_train.py")]
         if config_path:
             cmd += ["--config", str(config_path)]
@@ -322,6 +336,11 @@ def create_app(token: str, config_path: str | Path | None = None, launcher=popen
             except (ValueError, TypeError) as e:
                 path.unlink(missing_ok=True)
                 raise HTTPException(400, f"{it['label']}: {e}") from None
+        try:
+            ensure_gpu_free(body.force)
+        except HTTPException:
+            path.unlink(missing_ok=True)
+            raise
         cmd = [sys.executable, str(EXPERIMENT_DIR / "step_05_grid.py"), "--grid", str(path)]
         if config_path:
             cmd += ["--config", str(config_path)]
@@ -330,6 +349,58 @@ def create_app(token: str, config_path: str | Path | None = None, launcher=popen
         pid = launcher(cmd, log_path)
         return {"name": body.name, "pid": pid, "runs": [it["label"] for it in items],
                 "log": _rel(log_path), "playground_freed": freed}
+
+    def grid_meta(name: str) -> tuple[Path, dict]:
+        if not NAME.match(name) or not (runs_dir / name / "grid.json").exists():
+            raise HTTPException(404, f"No existe la grilla {name}")
+        d = runs_dir / name
+        return d, json.loads((d / "grid.json").read_text(encoding="utf-8"))
+
+    def launcher_alive(meta: dict) -> bool:
+        pid = meta.get("launcher_pid")
+        return isinstance(pid, int) and pid_alive(pid)
+
+    @app.post("/api/grids/{name}/cancel", dependencies=guarded)
+    def cancel_grid(name: str) -> dict:
+        _, meta = grid_meta(name)
+        if not launcher_alive(meta):
+            raise HTTPException(409, "La grilla no está corriendo")
+        try:
+            killer(meta["launcher_pid"])
+        except (ProcessLookupError, PermissionError):
+            raise HTTPException(409, "El lanzador de esa grilla ya no existe") from None
+        return {"name": name, "pid": meta["launcher_pid"],
+                "detail": "Cancelación pedida: no se lanzan más y las que corren cortan antes del próximo ejercicio."}
+
+    @app.post("/api/grids/{name}/resume", dependencies=guarded)
+    def resume_grid(name: str, body: ResumeGrid) -> dict:
+        d, meta = grid_meta(name)
+        if launcher_alive(meta):
+            raise HTTPException(409, "La grilla sigue corriendo")
+        pending = [r["label"] for r in meta.get("runs", []) if not is_done(d / r["label"])]
+        if not pending:
+            raise HTTPException(409, "No queda nada por correr: están todas terminadas")
+        ensure_gpu_free(body.force)
+        path = grids_dir / f"{name}.yaml"
+        if not path.exists():  # lanzada desde la consola con otro yaml: se rearma con lo que guardó grid.json
+            grids_dir.mkdir(parents=True, exist_ok=True)
+            path.write_text(yaml.safe_dump({"name": name, "parallel": meta.get("parallel", 1),
+                                            "common": meta.get("common") or {}, "grid": meta.get("grid") or {}},
+                                           allow_unicode=True, sort_keys=False), encoding="utf-8")
+        cmd = [sys.executable, str(EXPERIMENT_DIR / "step_05_grid.py"), "--grid", str(path), "--resume", name]
+        if config_path:
+            cmd += ["--config", str(config_path)]
+        cmd += [a for o in meta.get("overrides") or [] for a in ("--set", o)]
+        log_path = logs_dir / f"{name}.log"
+        freed = free_playground()
+        pid = launcher(cmd, log_path)
+        return {"name": name, "pid": pid, "pending": pending, "log": _rel(log_path), "playground_freed": freed}
+
+    def ensure_gpu_free(force: bool) -> None:
+        busy = active_trainings()
+        if busy and not force:
+            raise HTTPException(409, f"Ya hay un entrenamiento en la GPU: {', '.join(busy)}. "
+                                     "Lanzar otro a la vez puede quedarse sin VRAM.")
 
     # -- sandbox de prompts ------------------------------------------------------------------
     # Un solo backbone por proceso (ver playground.py). Si hay un entrenamiento corriendo, ese proceso

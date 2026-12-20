@@ -146,6 +146,22 @@ Detalles que cuidan la comparación y la VRAM:
 - **Arranques escalonados** (`stagger_seconds: 60`): cargar el modelo es el pico de RAM de cada
   proceso, así que no arrancan todos en el mismo segundo.
 
+### Desde el monitor
+
+En **Lanzar → Grilla**:
+
+- **Basar en** una corrida copia a "Fijos para todas" lo que esa corrida cambió respecto de
+  `config.yaml`, salvo las claves que varía la grilla. Por defecto toma la última terminada.
+- Debajo calcula cuántas corridas son y cuánto tardarían con el s/paso de la corrida base, sin
+  contar las evaluaciones. Si pedís más de una a la vez, avisa cuánta VRAM usa cada una.
+- No se lanza nada si ya hay un entrenamiento en la GPU: pregunta antes y solo sigue si confirmás.
+
+En la vista de la grilla:
+
+- **Cancelar grilla** le manda SIGTERM al lanzador: no arranca ninguna más, y las que están corriendo
+  cortan antes del próximo ejercicio y guardan lo hecho.
+- **Retomar** corre `step_05_grid.py --resume`: deja las terminadas y vuelve a correr las demás.
+
 ### Ver el avance
 
 Cada corrida escribe `progress.json` y muestra una barra en su consola (y en `logs/<corrida>.log`)
