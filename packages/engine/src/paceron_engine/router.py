@@ -30,10 +30,10 @@ class Router:
 
         if s.engine == "vllm":
             model = harness if harness in s.adapters else "base"
-            return vllm_client(s.engine_url, model, **self._kw())
+            return vllm_client(s.engine_url, model, guardrails=s.guardrails, **self._kw())
         if s.engine == "llamacpp":
             lora_id = s.adapters.index(harness) if harness in s.adapters else None
-            return llamacpp_client(s.engine_url, lora_id, len(s.adapters), **self._kw())
+            return llamacpp_client(s.engine_url, lora_id, len(s.adapters), guardrails=s.guardrails, **self._kw())
         if s.engine == "openrouter":
             return self._openrouter(s.openrouter_model)
         raise SettingsError(

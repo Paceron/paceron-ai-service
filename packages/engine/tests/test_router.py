@@ -93,3 +93,29 @@ def test_local_engines_turn_off_the_models_sampling_defaults():
     r = Spy({"PACERON_ENGINE": "llamacpp", "PACERON_ADAPTERS": "rag"})
     _, body = r.call("rag")
     assert body["repeat_penalty"] == 1.0 and body["top_k"] == 0
+
+
+def test_local_engines_send_the_guardrails_by_default():
+    from paceron_common.guardrails import BANNED_TEXTS, FORMAT_GBNF
+
+    r = Spy({"PACERON_ENGINE": "vllm", "PACERON_ADAPTERS": "rag"})
+    _, body = r.call("rag")
+    assert body["structured_outputs"] == {"grammar": FORMAT_GBNF}
+    assert body["bad_words"] == list(BANNED_TEXTS)
+    r = Spy({"PACERON_ENGINE": "llamacpp", "PACERON_ADAPTERS": "rag"})
+    _, body = r.call("rag")
+    assert body["grammar"] == FORMAT_GBNF
+    assert body["logit_bias"] == [[t, False] for t in BANNED_TEXTS]
+
+
+def test_guardrails_can_be_turned_off_to_see_the_raw_model():
+    for engine in ("vllm", "llamacpp"):
+        r = Spy({"PACERON_ENGINE": engine, "PACERON_ADAPTERS": "rag", "PACERON_GUARDRAILS": "0"})
+        _, body = r.call("rag")
+        assert not {"structured_outputs", "bad_words", "grammar", "logit_bias"} & set(body)
+
+
+def test_openrouter_never_gets_guardrails():
+    r = Spy({"PACERON_ENGINE": "openrouter", "OPENROUTER_API_KEY": "k"})
+    _, body = r.call("rag")
+    assert not {"structured_outputs", "bad_words", "grammar", "logit_bias"} & set(body)

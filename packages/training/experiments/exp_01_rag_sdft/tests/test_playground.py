@@ -31,12 +31,13 @@ class FakeBackend:
         self.adapters_added.append(name)
 
     def generate(self, messages, adapter, *, max_new_tokens, temperature, top_p, seed, top_k,
-                 repetition_penalty=None, sample_top_k=None):
+                 repetition_penalty=None, sample_top_k=None, guardrails=False):
         text = '<thinking>\nbusco\n</thinking>\n<tool_call>\n{"name": "search_docs", "arguments": {"query": "equipo"}}\n</tool_call>'
         top = [{"id": i, "text": f"t{i}", "logprob": -float(i)} for i in range(top_k)]
         return {"text": text, "tokens": [{"id": 0, "text": "<", "logprob": 0.0, "rank": 1, "top": top}],
                 "prompt_tokens": sum(len(m["content"]) for m in messages), "finish": "eos",
-                "adapter_used": adapter, "system_seen": messages[0]["content"], "rep_seen": repetition_penalty}
+                "adapter_used": adapter, "system_seen": messages[0]["content"], "rep_seen": repetition_penalty,
+                "guardrails_seen": guardrails}
 
     def close(self):
         FakeBackend.closes += 1
@@ -203,3 +204,13 @@ def test_unload_frees_the_backbone(env):
 def test_parse_check_reports_the_agent_error():
     assert pg.parse_check("<thinking>x</thinking>")["ok"] is False
     assert "tool_call" in pg.parse_check("<thinking>x</thinking>")["error"]
+
+
+def test_guardrails_are_off_unless_asked(env):
+    client, engine, _ = env
+    load(client, engine)
+    body = {"messages": [{"role": "user", "content": "hola"}]}
+    assert client.post("/api/playground/generate", headers=H, json=body).json()["guardrails_seen"] is False
+    body["guardrails"] = True
+    r = client.post("/api/playground/generate", headers=H, json=body).json()
+    assert r["guardrails_seen"] is True and r["guardrails"] is True

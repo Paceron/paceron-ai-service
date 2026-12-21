@@ -146,3 +146,14 @@ def test_stopping_a_grid_cancels_the_running_ones_and_skips_the_rest(tmp_path):
     assert time.time() - t0 < 15
     assert [r["label"] for r in res] == ["a"] and res[0]["returncode"] != 0 and res[0]["cancelled"]
     assert not (tmp_path / "b.log").exists()
+
+
+def test_report_with_three_keys_shows_every_run(tmp_path):
+    g = tmp_path / "grid-3"
+    g.mkdir()
+    grid = {"loss": ["forward", "reverse"], "learning_rate": [1e-4], "ema_decay": [0.9]}
+    (g / "grid.json").write_text(json.dumps({"grid": grid}), encoding="utf-8")
+    _fake_run(g, "f", 0.9, 1e-4)
+    html = build_grid_report(g).read_text(encoding="utf-8")
+    assert "primera combinación" not in html
+    assert "combos(rest)" in html and 'id="axes"' in html

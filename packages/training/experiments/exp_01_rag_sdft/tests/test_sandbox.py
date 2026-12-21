@@ -146,3 +146,20 @@ def test_summary_counts_raw_outputs_and_lenient_syntax():
     s = sandbox.summarize(rows)
     assert s["syntax_lenient_ok"] == {"ok": 1, "n": 2, "rate": 0.5}
     assert s["raw_outputs"] == {"n": 5, "bad": 3, "missing_close": 2}
+
+
+def test_engine_recorder_keeps_raw_outputs():
+    from paceron_engine.clients import Completion
+    from rag_sdft_01.sandbox import EngineRecorder
+
+    class Fake:
+        def complete(self, messages, **kw):
+            return Completion("<thinking>x</thinking>", 5, 7, None, "rag")
+
+        def healthy(self):
+            return True
+
+    rec = EngineRecorder(Fake())
+    out = rec.complete([{"role": "user", "content": "hola"}], max_tokens=10, temperature=0.0)
+    assert out.text == "<thinking>x</thinking>" and rec.raw_outputs == [out.text] and rec.tokens_out == 7
+    assert rec.healthy()

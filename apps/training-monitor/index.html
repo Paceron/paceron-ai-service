@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Monitor de entrenamiento · Paceron</title>
-<link rel="stylesheet" href="styles.css?v=20261220d">
+<link rel="stylesheet" href="styles.css?v=20261221a">
 </head>
 <body>
 <header class="top">
@@ -210,6 +210,7 @@ ema_decay: 0.97, 0.982, 0.99</textarea>
           <label>Penalización por repetición <input id="sb-rep" type="number" min="0.5" max="2" step="0.01" placeholder="la del modelo"></label>
           <label>top_k del muestreo <input id="sb-stk" type="number" min="0" max="1000" placeholder="el del modelo"></label>
           <label>Alternativas a mostrar <input id="sb-topk" type="number" min="1" max="20" value="10"></label>
+          <label title="Los del motor en producción: nunca &quot; Ronaldo&quot;, no terminar con &lt;thinking&gt; o &lt;tool_call&gt; abiertos, no abrir &lt;tool_call&gt; antes de cerrar &lt;thinking&gt;"><input id="sb-guard" type="checkbox"> Guardrails</label>
         </div>
         <p id="sb-defaults-note" class="muted small"></p>
         <div class="form-foot">
@@ -231,8 +232,8 @@ ema_decay: 0.97, 0.982, 0.99</textarea>
 </main>
 
 <div id="tooltip" class="tooltip" hidden></div>
-<script src="charts.js?v=20261220d"></script>
-<script src="app.js?v=20261220d"></script>
-<script src="sandbox.js?v=20261220d"></script>
+<script src="charts.js?v=20261221a"></script>
+<script src="app.js?v=20261221a"></script>
+<script src="sandbox.js?v=20261221a"></script>
 </body>
 </html>

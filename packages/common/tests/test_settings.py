@@ -82,3 +82,10 @@ def test_generation_limits_do_not_need_the_service_token():
 
     assert generation_limits({}) == (16384, 1024)
     assert generation_limits({"PACERON_MAX_MODEL_LEN": "8192", "PACERON_MAX_OUTPUT_TOKENS": "512"}) == (8192, 512)
+
+
+def test_guardrails_on_unless_turned_off():
+    base = {"AI_SERVICE_TOKEN": "t"}
+    assert Settings.from_env(base).guardrails is True
+    assert Settings.from_env({**base, "PACERON_GUARDRAILS": "1"}).guardrails is True
+    assert Settings.from_env({**base, "PACERON_GUARDRAILS": "0"}).guardrails is False

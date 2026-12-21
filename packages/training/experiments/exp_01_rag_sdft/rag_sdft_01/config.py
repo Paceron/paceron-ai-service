@@ -89,6 +89,9 @@ class Config:
     # Secciones que traen la misma información que la esperada en un caso del sandbox: traer
     # cualquiera cuenta como acierto de búsqueda. {sección esperada: [otras secciones válidas]}
     sandbox_extra_sections: dict[str, list[str]] = field(default_factory=dict)
+    # Guardrails de generación en el sandbox (los mismos que pone el motor en producción). Apagados por
+    # defecto: así el sandbox mide el modelo crudo y se puede comparar con las corridas anteriores.
+    sandbox_guardrails: bool = False
     embedder_device: str = "cuda"
     index_cache: str = "~/.cache/paceron-ai"
     report_every: int = 8

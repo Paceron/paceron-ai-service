@@ -84,6 +84,9 @@ class Settings:
     max_model_len: int = 16384
     max_output_tokens: int = 1024
     debug_ui: bool = False
+    # Guardrails de generación en vLLM y llama.cpp (paceron_common.guardrails). Apagarlos solo para ver el
+    # modelo crudo.
+    guardrails: bool = True
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> Settings:
@@ -124,6 +127,7 @@ class Settings:
             max_model_len=_int(env, "PACERON_MAX_MODEL_LEN", d["max_model_len"].default),
             max_output_tokens=_int(env, "PACERON_MAX_OUTPUT_TOKENS", d["max_output_tokens"].default),
             debug_ui=_bool(env, "PACERON_DEBUG_UI"),
+            guardrails=_bool(env, "PACERON_GUARDRAILS") if env.get("PACERON_GUARDRAILS") else True,
         )
 
 

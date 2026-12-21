@@ -30,8 +30,9 @@ _DOC = re.compile(r'<doc id="([^"]+)"')
 class HFChatClient:
     """ChatClient (paceron_engine) que genera con un modelo de transformers ya cargado."""
 
-    def __init__(self, adapters, tokenizer, device: str):
+    def __init__(self, adapters, tokenizer, device: str, guardrails: bool = False):
         self.adapters, self.tokenizer, self.device = adapters, tokenizer, device
+        self.guardrails = guardrails
         self.raw_outputs: list[str] = []
         self.tokens_out = 0
         from .model import stop_token_ids
@@ -50,6 +51,13 @@ class HFChatClient:
         from .model import sampling_kwargs
 
         kwargs = sampling_kwargs(temperature, top_p)
+        if self.guardrails:
+            from transformers import LogitsProcessorList
+
+            from .guardrails import GuardrailProcessor
+
+            kwargs["logits_processor"] = LogitsProcessorList(
+                [GuardrailProcessor(self.tokenizer, self.stop_ids, int(enc["input_ids"].shape[1]))])
         with torch.no_grad():
             out = self.adapters.model.generate(
                 **enc, max_new_tokens=max_tokens, eos_token_id=self.stop_ids,
@@ -63,6 +71,25 @@ class HFChatClient:
 
     def healthy(self) -> bool:
         return True
+
+
+class EngineRecorder:
+    """ChatClient que envuelve a un motor de inferencia (vLLM, llama.cpp) y guarda cada salida cruda, para
+    correr el mismo sandbox sobre el modelo servido (step_08_sandbox_motor.py)."""
+
+    def __init__(self, inner):
+        self.inner = inner
+        self.raw_outputs: list[str] = []
+        self.tokens_out = 0
+
+    def complete(self, messages, **kw):
+        c = self.inner.complete(messages, **kw)
+        self.raw_outputs.append(c.text)
+        self.tokens_out += c.tokens_out
+        return c
+
+    def healthy(self) -> bool:
+        return self.inner.healthy()
 
 
 def build_agent(cfg, client):

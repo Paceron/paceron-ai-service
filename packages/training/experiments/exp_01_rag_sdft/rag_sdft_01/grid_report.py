@@ -1,5 +1,7 @@
-"""Comparación de una grilla: mapa de calor (ema × lr, o las dos primeras claves de la grilla) para la
-métrica que elijas, y la tabla completa con el enlace al report.html de cada corrida. Autocontenido."""
+"""Comparación de una grilla: mapa de calor para la métrica que elijas (dos claves en filas y columnas, que se
+pueden cambiar, y un mapa chico por cada combinación de las demás: se ven todas las corridas), con el valor
+de la última evaluación o el de la mejor, y la tabla completa con el enlace al report.html de cada corrida.
+Autocontenido."""
 
 from __future__ import annotations
 
@@ -43,6 +45,8 @@ th:first-child,td:first-child{text-align:left}
 .scale{display:flex;align-items:center;gap:6px;font-size:12px;margin-top:8px}.scale i{display:inline-block;width:120px;height:10px;border-radius:2px;
  background:linear-gradient(90deg,rgba(var(--heat),.08),rgba(var(--heat),.9))}
 a{color:inherit}
+.axes{display:flex;flex-wrap:wrap;gap:14px;margin:0 0 12px;font-size:13px}.axes select{font:inherit;margin-left:4px}
+.facets{display:flex;flex-wrap:wrap;gap:18px}.facet-t{font-weight:600;margin:0 0 6px;font-size:13px}
 </style></head>
 <body><div class="viz-root">
 <h1>__TITLE__</h1>
@@ -50,6 +54,7 @@ a{color:inherit}
 <h2>Mapa de calor</h2>
 <div class="card">
  <div class="metrics" id="metrics"></div>
+ <div class="axes" id="axes"></div>
  <div id="heat"></div>
  <div class="scale"><span id="lo"></span><i></i><span id="hi"></span></div>
  <p class="muted" id="note" style="margin:8px 0 0;font-size:12px"></p>
@@ -73,32 +78,60 @@ const keys=Object.keys(D.grid||{});
 let cur='sb_success';
 $('sub').textContent=`${D.runs.length} corridas · grilla ${keys.map(k=>k+' = ['+D.grid[k].join(', ')+']').join(' × ')}`+
  (Object.keys(D.common||{}).length?` · común: ${Object.entries(D.common).map(([k,v])=>k+'='+v).join(', ')}`:'');
-$('metrics').innerHTML=M.map(m=>`<button data-k="${m[0]}">${m[1]}</button>`).join('');
+$('metrics').innerHTML=M.map(m=>`<button data-k="${m[0]}">${esc(m[1])}</button>`).join('');
 $('metrics').addEventListener('click',e=>{const b=e.target.closest('button');if(b){cur=b.dataset.k;heat()}});
-const val=(r,k)=>r.final?r.final[k]:null;
+// Valor de una corrida: el de la última evaluación o el de la mejor (según el sentido de la métrica).
+let mode='last',rowK=keys[0],colK=keys[1];
+const pick=(r,k)=>{
+ if(mode==='last'||!r.evals||!r.evals.length)return r.final?{v:r.final[k],step:r.final.step}:null;
+ const m=M.find(x=>x[0]===k),ok=r.evals.filter(e=>e[k]!=null);if(!ok.length)return null;
+ if(!m||m[2]===0){const e=ok[ok.length-1];return{v:e[k],step:e.step}}
+ const e=ok.reduce((a,b)=>(m[2]>0?b[k]>a[k]:b[k]<a[k])?b:a);return{v:e[k],step:e.step};
+};
+const val=(r,k)=>{const p=pick(r,k);return p?p.v:null};
+// Todas las combinaciones de las claves que no van en filas ni columnas: un mapa chico por cada una.
+const combos=ks=>ks.reduce((acc,k)=>acc.flatMap(c=>D.grid[k].map(v=>({...c,[k]:v}))),[{}]);
+function controls(){
+ if(keys.length<2){$('axes').innerHTML='';}
+ else{const opt=(sel)=>keys.map(k=>`<option${k===sel?' selected':''}>${esc(k)}</option>`).join('');
+  $('axes').innerHTML=`<label>Filas <select id="rowk">${opt(rowK)}</select></label> <label>Columnas <select id="colk">${opt(colK)}</select></label>`;}
+ $('axes').insertAdjacentHTML('beforeend',` <label>Valor <select id="mode"><option value="last"${mode==='last'?' selected':''}>última evaluación</option><option value="best"${mode==='best'?' selected':''}>mejor evaluación (y su paso)</option></select></label>`);
+}
+$('axes').addEventListener('change',e=>{
+ if(e.target.id==='rowk'){rowK=e.target.value;if(rowK===colK)colK=keys.find(k=>k!==rowK)}
+ if(e.target.id==='colk'){colK=e.target.value;if(colK===rowK)rowK=keys.find(k=>k!==colK)}
+ if(e.target.id==='mode')mode=e.target.value;
+ controls();heat();
+});
 function heat(){
  document.querySelectorAll('#metrics button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.k===cur));
  const m=M.find(x=>x[0]===cur),vals=D.runs.map(r=>val(r,cur)).filter(v=>v!=null);
  const lo=Math.min(...vals),hi=Math.max(...vals),span=hi-lo||1;
  const best=m[2]===0||!vals.length||hi===lo?null:(m[2]>0?hi:lo);
  const base=D.baseline?D.baseline[cur]:null;
- const cell=r=>{if(!r)return'<td class="c">—</td>';const v=val(r,cur);
+ const cell=r=>{if(!r)return'<td class="c">—</td>';const p=pick(r,cur),v=p?p.v:null;
   if(v==null)return`<td class="c"><b>—</b><span>${r.steps_done}/${r.steps_total} pasos</span></td>`;
   const a=0.08+0.82*(v-lo)/span;const dark=a>0.55;
-  return`<td class="c" style="background:rgba(var(--heat),${a.toFixed(2)});${dark?'color:#fff':''}"><b>${fmt(v,m[3])}</b><span>${best!=null&&v===best?'mejor':'&nbsp;'}</span></td>`};
+  const tags=[mode==='best'?`paso ${p.step}`:'',best!=null&&v===best?'mejor':''].filter(Boolean).join(' · ')||'&nbsp;';
+  return`<td class="c" title="${esc(r.label)}" style="background:rgba(var(--heat),${a.toFixed(2)});${dark?'color:#fff':''}"><b>${fmt(v,m[3])}</b><span>${tags}</span></td>`};
+ const match=(r,c)=>Object.entries(c).every(([k,v])=>r.params[k]===v);
  let h='';
  if(keys.length>=2){
-  const [rk,ck]=keys,find=(a,b)=>D.runs.find(r=>r.params[rk]===a&&r.params[ck]===b);
-  h=`<table class="heat"><tr><th>${esc(rk)} ↓ · ${esc(ck)} →</th>${D.grid[ck].map(c=>`<th style="text-align:center">${c}</th>`).join('')}</tr>`+
-   D.grid[rk].map(a=>`<tr><th>${a}</th>${D.grid[ck].map(b=>cell(find(a,b))).join('')}</tr>`).join('')+'</table>';
-  if(keys.length>2)h+=`<p class="muted">La grilla tiene más de dos claves: el mapa muestra la primera combinación que encuentra; la tabla de abajo tiene todas.</p>`;
- }else{
+  const rest=keys.filter(k=>k!==rowK&&k!==colK);
+  h='<div class="facets">'+combos(rest).map(c=>{
+   const find=(a,b)=>D.runs.find(r=>r.params[rowK]===a&&r.params[colK]===b&&match(r,c));
+   const title=rest.length?`<div class="facet-t">${Object.entries(c).map(([k,v])=>`${esc(k)} = ${esc(v)}`).join(' · ')}</div>`:'';
+   return`<div class="facet">${title}<table class="heat"><tr><th>${esc(rowK)} ↓ · ${esc(colK)} →</th>${D.grid[colK].map(x=>`<th style="text-align:center">${x}</th>`).join('')}</tr>`+
+    D.grid[rowK].map(a=>`<tr><th>${a}</th>${D.grid[colK].map(b=>cell(find(a,b))).join('')}</tr>`).join('')+'</table></div>';
+  }).join('')+'</div>';
+ }else if(keys.length===1){
   const k=keys[0];h=`<table class="heat"><tr>${D.grid[k].map(c=>`<th style="text-align:center">${esc(k)} ${c}</th>`).join('')}</tr><tr>${D.grid[k].map(a=>cell(D.runs.find(r=>r.params[k]===a))).join('')}</tr></table>`;
  }
  $('heat').innerHTML=h;
  $('lo').textContent=vals.length?fmt(lo,m[3]):'';$('hi').textContent=vals.length?fmt(hi,m[3]):'';
  $('note').textContent=(m[2]>0?'Más alto es mejor. ':m[2]<0?'Más bajo es mejor. ':'Ni alto ni bajo es mejor por sí solo: cuánto se alejó del modelo base. ')+
-  'Valor de la última evaluación de cada corrida.'+(base!=null?` Modelo base (paso 0): ${fmt(base,m[3])}.`:'');
+  (mode==='last'?'Valor de la última evaluación de cada corrida.':m[2]===0?'Esta métrica no tiene "mejor": muestra la última evaluación.':'Valor de la mejor evaluación de cada corrida, con su paso.')+
+  ' La escala de color es la misma en todos los mapas.'+(base!=null?` Modelo base (paso 0): ${fmt(base,m[3])}.`:'');
 }
 function all(){
  let h=`<tr><th>corrida</th>${keys.map(k=>`<th>${esc(k)}</th>`).join('')}<th>estado</th><th>pasos</th>${M.map(m=>`<th>${esc(m[1].replace('Sandbox: ','sb ').replace('Ejercicios: ','ej '))}</th>`).join('')}<th>KL entren. (último)</th><th>s/paso</th><th>VRAM GB</th></tr>`;
@@ -106,7 +139,7 @@ function all(){
  for(const r of D.runs)h+=`<tr><td><a href="${encodeURIComponent(r.label)}/report.html">${esc(r.label)}</a></td>${keys.map(k=>`<td>${esc(r.params[k])}</td>`).join('')}<td>${esc(r.status)}</td><td>${r.steps_done}/${r.steps_total}</td>${M.map(m=>`<td>${fmt(val(r,m[0]),m[3])}</td>`).join('')}<td>${fmt(r.train_kl_last,'num')}</td><td>${r.seconds_per_step??'—'}</td><td>${r.vram_max_gb??'—'}</td></tr>`;
  $('all').innerHTML=h;
 }
-heat();all();
+controls();heat();all();
 }
 </script>
 </div></body></html>

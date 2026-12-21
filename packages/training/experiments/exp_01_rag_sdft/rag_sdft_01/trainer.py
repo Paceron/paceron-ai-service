@@ -424,7 +424,7 @@ class SDFTTrainer:
         from . import sandbox
 
         if self._agent is None:
-            self._client = sandbox.HFChatClient(self.a, self.tok, self.device)
+            self._client = sandbox.HFChatClient(self.a, self.tok, self.device, self.cfg.sandbox_guardrails)
             self._agent = sandbox.build_agent(self.cfg, self._client)
         cases = self.cases[: self.cfg.sandbox_limit or None]
         detail_path = self.run_dir / f"sandbox_step_{self.step:04d}.jsonl"

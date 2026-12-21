@@ -68,6 +68,7 @@ class Generate(BaseModel):
     top_k: int = 10                     # cuántas alternativas mostrar por token
     repetition_penalty: float | None = None  # None = 1.0 (sin penalización, como el entrenamiento y el agente)
     sample_top_k: int | None = None     # top_k del muestreo (solo con temperatura > 0); None = 0 (sin top_k)
+    guardrails: bool = False            # los del motor en producción (paceron_common.guardrails)
 
 
 class LoadModel(BaseModel):
@@ -507,11 +508,12 @@ def create_app(token: str, config_path: str | Path | None = None, launcher=popen
         try:
             out = engine.generate(messages, adapter_ref(body.adapter), max_new_tokens=max_new,
                                   temperature=body.temperature, top_p=body.top_p, seed=body.seed, top_k=body.top_k,
-                                  repetition_penalty=body.repetition_penalty, sample_top_k=body.sample_top_k)
+                                  repetition_penalty=body.repetition_penalty, sample_top_k=body.sample_top_k,
+                                  guardrails=body.guardrails)
         except pg.Busy as e:
             raise HTTPException(409, str(e)) from None
         return {**out, "adapter": body.adapter, "max_new_tokens": max_new, "temperature": body.temperature,
-                "top_p": body.top_p, "seed": body.seed}
+                "top_p": body.top_p, "seed": body.seed, "guardrails": body.guardrails}
 
     # La página del monitor, desde el mismo origen: sirve para abrirla desde el celular con una sola
     # dirección (túnel o red local). La página no tiene nada secreto; la API sigue pidiendo el token.

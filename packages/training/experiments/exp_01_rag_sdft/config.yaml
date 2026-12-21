@@ -61,6 +61,8 @@ eval_exercises_limit: 0
 sandbox_limit: 0
 # Secciones que traen la misma información que la esperada: cualquiera cuenta como acierto.
 # "Permitir invitaciones a equipos" está en Ajustes y también en la de invitaciones recibidas.
+# Guardrails de generación en el sandbox (los del motor en producción). false = modelo crudo.
+sandbox_guardrails: false
 sandbox_extra_sections:
   cuenta-ajustes: [equipos-invitaciones-recibidas]
 embedder_device: cuda

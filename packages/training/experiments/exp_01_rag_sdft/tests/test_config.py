@@ -41,3 +41,9 @@ def test_loss_options_are_validated():
     for bad in (["loss=otra"], ["loss_mix=1.5"], ["loss=jsd", "loss_mix=0"]):
         with pytest.raises(ValueError):
             load_config(None, lim + bad)
+
+
+def test_sandbox_guardrails_off_by_default():
+    from rag_sdft_01.config import Config
+
+    assert Config().sandbox_guardrails is False

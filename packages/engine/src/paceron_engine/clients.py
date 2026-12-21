@@ -11,6 +11,7 @@ from typing import Protocol
 
 import httpx
 
+from paceron_common.guardrails import BANNED_TEXTS, FORMAT_GBNF
 from paceron_common.messages import Message, to_provider
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1"
@@ -147,11 +148,22 @@ VLLM_SAMPLING = {"repetition_penalty": 1.0, "top_k": 0}
 LLAMACPP_SAMPLING = {"repeat_penalty": 1.0, "top_k": 0}
 
 
-def vllm_client(url: str, model: str, **kw) -> OpenAICompatClient:
-    return OpenAICompatClient(url, model, extra_body=dict(VLLM_SAMPLING), **kw)
+# Guardrails (paceron_common.guardrails): la gramática obliga <thinking> cerrado antes de <tool_call> y
+# </tool_call> antes de terminar; " Ronaldo" se prohíbe aparte porque la gramática lo deja pasar adentro del texto.
+VLLM_GUARDRAILS = {"structured_outputs": {"grammar": FORMAT_GBNF}, "bad_words": list(BANNED_TEXTS)}
+# llama-server acepta texto en logit_bias: [texto, false] prohíbe todos sus tokens.
+LLAMACPP_GUARDRAILS = {"grammar": FORMAT_GBNF, "logit_bias": [[t, False] for t in BANNED_TEXTS]}
 
 
-def llamacpp_client(url: str, lora_id: int | None, total_loras: int, **kw) -> OpenAICompatClient:
+def vllm_client(url: str, model: str, *, guardrails: bool = True, **kw) -> OpenAICompatClient:
+    extra = {**VLLM_SAMPLING, **(VLLM_GUARDRAILS if guardrails else {})}
+    return OpenAICompatClient(url, model, extra_body=extra, **kw)
+
+
+def llamacpp_client(
+    url: str, lora_id: int | None, total_loras: int, *, guardrails: bool = True, **kw
+) -> OpenAICompatClient:
     """llama-server carga todos los LoRA y elige por pedido cuál prender (scale 1) y cuáles no."""
     loras = [{"id": i, "scale": 1.0 if i == lora_id else 0.0} for i in range(total_loras)]
-    return OpenAICompatClient(url, "base", extra_body={"lora": loras, **LLAMACPP_SAMPLING}, **kw)
+    extra = {"lora": loras, **LLAMACPP_SAMPLING, **(LLAMACPP_GUARDRAILS if guardrails else {})}
+    return OpenAICompatClient(url, "base", extra_body=extra, **kw)

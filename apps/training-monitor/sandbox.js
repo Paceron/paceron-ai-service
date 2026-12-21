@@ -227,7 +227,7 @@ async function generate() {
   const params = { adapter: $("#sb-adapter").value || null, max_new_tokens: num("#sb-max") || null,
     temperature: num("#sb-temp"), top_p: num("#sb-topp") || 1, seed: num("#sb-seed") || 0, top_k: num("#sb-topk") || 10,
     repetition_penalty: $("#sb-rep").value === "" ? null : num("#sb-rep"),
-    sample_top_k: $("#sb-stk").value === "" ? null : num("#sb-stk") };
+    sample_top_k: $("#sb-stk").value === "" ? null : num("#sb-stk"), guardrails: $("#sb-guard").checked };
   const messages = P.msgs.map((m) => ({ ...m }));
   P.busy = true; updateGo();
   const t0 = Date.now();

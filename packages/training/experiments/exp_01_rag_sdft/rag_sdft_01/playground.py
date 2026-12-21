@@ -168,7 +168,7 @@ class HFBackend:
 
     def generate(self, messages: list[dict], adapter: str | None, *, max_new_tokens: int, temperature: float,
                  top_p: float, seed: int, top_k: int, repetition_penalty: float | None = None,
-                 sample_top_k: int | None = None) -> dict:
+                 sample_top_k: int | None = None, guardrails: bool = False) -> dict:
         import contextlib
 
         from .data import render
@@ -184,6 +184,12 @@ class HFBackend:
         sampling = {**sampling_kwargs(temperature, top_p), "repetition_penalty": rep}
         if temperature > 0:
             sampling["top_k"] = stk
+        if guardrails:
+            from transformers import LogitsProcessorList
+
+            from .guardrails import GuardrailProcessor
+
+            sampling["logits_processor"] = LogitsProcessorList([GuardrailProcessor(self.tok, self.stop_ids, n_prompt)])
         if adapter is None:
             ctx = self.model.disable_adapter() if self.peft else contextlib.nullcontext()
         else:
@@ -283,7 +289,8 @@ class Engine:
 
     def generate(self, messages: list[dict], adapter: tuple[str, Path] | None = None, *, max_new_tokens: int,
                  temperature: float = 0.0, top_p: float = 1.0, seed: int = 0, top_k: int = 10,
-                 repetition_penalty: float | None = None, sample_top_k: int | None = None) -> dict:
+                 repetition_penalty: float | None = None, sample_top_k: int | None = None,
+                 guardrails: bool = False) -> dict:
         with self._lock:
             if self.state != "listo":
                 raise Busy("El modelo no está listo" if self.state != "generando" else "Ya hay una generación en curso")
@@ -299,7 +306,7 @@ class Engine:
             t0 = time.time()
             out = self.backend.generate(messages, name, max_new_tokens=max_new_tokens, temperature=temperature,
                                         top_p=top_p, seed=seed, top_k=top_k, repetition_penalty=repetition_penalty,
-                                        sample_top_k=sample_top_k)
+                                        sample_top_k=sample_top_k, guardrails=guardrails)
             out["seconds"] = round(time.time() - t0, 2)
             out["parse"] = parse_check(out["text"])
             return out
