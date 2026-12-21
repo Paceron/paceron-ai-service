@@ -225,6 +225,15 @@ trazas apartadas, las preguntas que DeepSeek no resolvió bien y los escenarios 
 
 El largo del thinking no se mide.
 
+**Guardrails.** `sandbox_guardrails: true` genera el sandbox con los guardrails del motor en
+producción (`paceron_common.guardrails`): nunca « Ronaldo», no terminar con `<thinking>` o
+`<tool_call>` abiertos y no abrir `<tool_call>` antes de cerrar `</thinking>`. Viene apagado, así
+el sandbox mide el modelo crudo y se puede comparar con las corridas anteriores. En el playground
+del monitor hay una casilla con los mismos guardrails. « Ronaldo» importa: en corrida_8, desde el paso
+24 explica casi todas las salidas rotas, y aparece cada vez más a medida que entrena (el teacher EMA no
+lo castiga lo suficiente). Para medir un checkpoint servido por vLLM o llama.cpp, con o sin
+guardrails, está `step_08_sandbox_motor.py` (ver `runbook/inferencia.md`).
+
 **Gradings de evaluación.** El teacher, con la demo, puntúa la salida greedy del student en los
 ejercicios apartados. Se registran igual que los de entrenamiento, más el **drift**:
 KL(base ‖ student) sobre esa misma salida.
