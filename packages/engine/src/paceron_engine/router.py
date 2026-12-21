@@ -50,4 +50,4 @@ class Router:
         return openrouter_client(self.settings.openrouter_key, slug, **self._kw())
 
     def _kw(self) -> dict:
-        return {"timeout_s": self.settings.timeout_s, "transport": self._transport}
+        return {"timeout_s": self.settings.turn_timeout_s, "transport": self._transport}

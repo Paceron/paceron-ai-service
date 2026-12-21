@@ -195,7 +195,8 @@ def create_app(
     @app.get("/health")
     async def health():
         ok = await anyio.to_thread.run_sync(engine_healthy)
-        return JSONResponse({"status": "ok" if ok else "degraded", **info}, status_code=200 if ok else 503)
+        return JSONResponse({"status": "ok" if ok else "degraded", **info, "device": settings.device},
+                            status_code=200 if ok else 503)
 
     # --- Admin: trazas y buscador (token de admin) ---
 
@@ -269,7 +270,7 @@ def create_app(
                 return agent(row.user, history, text, now)
 
             try:
-                with anyio.fail_after(settings.timeout_s):
+                with anyio.fail_after(settings.turn_timeout_s):
                     async with limiter(harness):
                         result = await anyio.to_thread.run_sync(run, abandon_on_cancel=True)
             except TimeoutError:

@@ -64,6 +64,20 @@ también con `--nf4`. Los dos casos que fallan con guardrails son `cuenta-ajuste
 
 Con el default de 16 384 tokens de contexto entra un pedido largo a la vez; varios cortos entran juntos.
 
+## GPU o CPU: los tiempos de espera
+
+`/health` dice `device`: `cpu` con llama.cpp (así corremos el modelo sin GPU) y `gpu` con vLLM u OpenRouter.
+De ahí sale cuánto se espera un turno, sin variables de entorno:
+
+| | servidor de IA (turno) | backend | front |
+|---|---|---|---|
+| GPU | 120 s | 150 s | 160 s |
+| CPU | 600 s | 660 s | 680 s |
+
+En CPU (Ryzen 5 4600G, Q4_K_M) el prompt se procesa a ~30 tokens/s y se genera a ~4 tokens/s: un turno con
+dos búsquedas tardó 1 min 45 s. El backend lee `device` de `/health` (lo cachea un minuto) y se lo pasa al front
+al crear o abrir una conversación.
+
 ## Respuesta de la API: el thinking
 
 `POST /v1/{harness}/sessions/{id}/messages` devuelve `{status, text, thinking}`: `thinking` son los `<thinking>` del turno, en orden, para que el chat de la app los muestre plegados. El backend de Paceron lo pasa tal cual al front.

@@ -1,5 +1,6 @@
 import asyncio
 import threading
+from dataclasses import replace
 from datetime import UTC, datetime
 
 import httpx
@@ -54,9 +55,10 @@ class Blocking:
         return echo_agent(user, history, text, now)
 
 
-def client_for(tmp_path, agent=echo_agent, searcher=None, **env):
+def client_for(tmp_path, agent=echo_agent, searcher=None, timeout_s=None, **env):
+    s = settings(**env)
     app = create_app(
-        settings(**env),
+        replace(s, timeout_s=timeout_s) if timeout_s else s,
         {"rag": agent},
         SessionStore(tmp_path / "s.db"),
         searcher=searcher,
@@ -208,7 +210,7 @@ async def test_engine_timeout_error_is_504(tmp_path):
 
 async def test_timeout_504(tmp_path):
     agent = Blocking()
-    async with client_for(tmp_path, agent, PACERON_TIMEOUT_S=1) as c:
+    async with client_for(tmp_path, agent, timeout_s=1) as c:
         sid = await new_session(c)
         r = await c.post(f"/v1/rag/sessions/{sid}/messages", json={"text": "hola"})
         agent.release.set()
@@ -262,7 +264,14 @@ async def test_health(tmp_path):
     async with client_for(tmp_path) as c:
         r = await c.get("/health", headers={"Authorization": ""})
     assert r.status_code == 200
-    assert r.json() == {"status": "ok", "engine": "openrouter", "adapters": [], "corpus_hash": "abc", "embedder": "fake"}
+    assert r.json() == {"status": "ok", "engine": "openrouter", "adapters": [], "corpus_hash": "abc", "embedder": "fake",
+                        "device": "gpu"}
+
+
+async def test_health_says_cpu_with_llamacpp(tmp_path):
+    async with client_for(tmp_path, PACERON_ENGINE="llamacpp") as c:
+        r = await c.get("/health", headers={"Authorization": ""})
+    assert r.json()["device"] == "cpu"
 
 
 # --- Admin y pantalla de debug ---------------------------------------------------------------

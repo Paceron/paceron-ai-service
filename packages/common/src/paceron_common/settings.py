@@ -63,6 +63,17 @@ def _list(raw: str | None) -> tuple[str, ...]:
     return tuple(p.strip() for p in raw.split(",") if p.strip())
 
 
+# Tope de un turno del agente según dónde corre el modelo. En CPU (llama.cpp) Qwen 7B genera a unos 4 tokens/s
+# y un turno con dos búsquedas tarda cerca de dos minutos, así que necesita bastante más margen que en GPU.
+# El backend y el front leen el `device` de /health y esperan un poco más que esto.
+TURN_TIMEOUT_S = {"gpu": 120, "cpu": 600}
+
+
+def engine_device(engine: str) -> str:
+    """Dónde corre el modelo: llama.cpp es como lo corremos en CPU; vLLM va en GPU y OpenRouter es remoto (GPU)."""
+    return "cpu" if engine == "llamacpp" else "gpu"
+
+
 @dataclass(frozen=True)
 class Settings:
     service_token: str
@@ -79,7 +90,8 @@ class Settings:
     embedder_device: str = "cpu"
     parallel: int = 2
     max_queue: int = 20
-    timeout_s: int = 120
+    # Solo para tests: pisa el tope del turno que sale del dispositivo (turn_timeout_s).
+    timeout_s: int | None = None
     max_text: int = 1000
     max_model_len: int = 16384
     max_output_tokens: int = 1024
@@ -122,13 +134,20 @@ class Settings:
             embedder_device=env.get("PACERON_EMBEDDER_DEVICE", d["embedder_device"].default),
             parallel=_int(env, "PACERON_PARALLEL", d["parallel"].default),
             max_queue=_int(env, "PACERON_MAX_QUEUE", d["max_queue"].default),
-            timeout_s=_int(env, "PACERON_TIMEOUT_S", d["timeout_s"].default),
             max_text=_int(env, "PACERON_MAX_TEXT", d["max_text"].default),
             max_model_len=_int(env, "PACERON_MAX_MODEL_LEN", d["max_model_len"].default),
             max_output_tokens=_int(env, "PACERON_MAX_OUTPUT_TOKENS", d["max_output_tokens"].default),
             debug_ui=_bool(env, "PACERON_DEBUG_UI"),
             guardrails=_bool(env, "PACERON_GUARDRAILS") if env.get("PACERON_GUARDRAILS") else True,
         )
+
+    @property
+    def device(self) -> str:
+        return engine_device(self.engine)
+
+    @property
+    def turn_timeout_s(self) -> int:
+        return self.timeout_s or TURN_TIMEOUT_S[self.device]
 
 
 def generation_limits(env: Mapping[str, str] | None = None) -> tuple[int, int]:

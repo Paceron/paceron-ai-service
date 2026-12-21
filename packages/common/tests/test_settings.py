@@ -89,3 +89,16 @@ def test_guardrails_on_unless_turned_off():
     assert Settings.from_env(base).guardrails is True
     assert Settings.from_env({**base, "PACERON_GUARDRAILS": "1"}).guardrails is True
     assert Settings.from_env({**base, "PACERON_GUARDRAILS": "0"}).guardrails is False
+
+
+@pytest.mark.parametrize(("engine", "device", "timeout"), [("llamacpp", "cpu", 600), ("vllm", "gpu", 120),
+                                                            ("openrouter", "gpu", 120)])
+def test_device_and_turn_timeout_follow_the_engine(engine, device, timeout):
+    s = Settings.from_env({"AI_SERVICE_TOKEN": "abc", "PACERON_ENGINE": engine})
+    assert s.device == device
+    assert s.turn_timeout_s == timeout
+
+
+def test_turn_timeout_is_not_read_from_the_environment():
+    s = Settings.from_env({"AI_SERVICE_TOKEN": "abc", "PACERON_ENGINE": "vllm", "PACERON_TIMEOUT_S": "5"})
+    assert s.turn_timeout_s == 120
