@@ -110,6 +110,16 @@ async def test_history_only_visible(tmp_path):
     assert [(m["role"], m["text"]) for m in body["messages"]] == [("user", "hola"), ("assistant", "eco: hola")]
 
 
+async def test_history_keeps_the_thinking_of_each_answer(tmp_path):
+    # Al reabrir una conversación, cada respuesta trae el razonamiento de su turno (y solo el de su turno).
+    async with client_for(tmp_path) as c:
+        sid = await new_session(c)
+        await c.post(f"/v1/rag/sessions/{sid}/messages", json={"text": "hola"})
+        await c.post(f"/v1/rag/sessions/{sid}/messages", json={"text": "chau"})
+        msgs = (await c.get(f"/v1/rag/sessions/{sid}")).json()["messages"]
+    assert [m.get("thinking") for m in msgs] == [None, ["busco el tema", "ya lo tengo"], None, ["busco el tema", "ya lo tengo"]]
+
+
 async def test_closed_closes_and_rejects_next_409(tmp_path):
     async with client_for(tmp_path) as c:
         sid = await new_session(c)

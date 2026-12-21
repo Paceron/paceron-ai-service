@@ -56,6 +56,22 @@ def thinking_of(messages: list[Message]) -> list[str]:
     return out
 
 
+def visible_with_thinking(trace: list[dict]) -> list[dict]:
+    """Los mensajes visibles de una sesión; cada respuesta lleva el razonamiento de su turno."""
+    out, pending = [], []
+    for m in trace:
+        if m["role"] == "assistant":
+            pending += [t.strip() for t in THINKING.findall(m["content"]) if t.strip()]
+        if m["visible_text"] is None:
+            continue
+        item = {"role": m["role"], "text": m["visible_text"], "created_at": m["created_at"]}
+        if m["role"] != "user":
+            item["thinking"] = pending
+        out.append(item)
+        pending = []
+    return out
+
+
 class ApiError(Exception):
     def __init__(self, status: int, code: str, message: str, field: str | None = None, headers=None):
         super().__init__(message)
@@ -222,7 +238,7 @@ def create_app(
     async def get_session(harness: str, sid: str):
         agent_for(harness)
         row = session_for(harness, sid)
-        return {"id": row.id, "status": row.status, "messages": store.visible(sid)}
+        return {"id": row.id, "status": row.status, "messages": visible_with_thinking(store.trace(sid))}
 
     @app.post("/v1/{harness}/sessions/{sid}/messages")
     async def post_message(harness: str, sid: str, body: NewMessage):
