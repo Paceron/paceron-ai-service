@@ -2,7 +2,15 @@ from pathlib import Path
 
 import pytest
 
-from paceron_engine.launch import convert_lora_command, llamacpp_command, parse_adapters, vllm_command
+from paceron_engine.launch import (
+    GIB,
+    KV_BYTES_PER_TOKEN,
+    convert_lora_command,
+    kv_tokens,
+    llamacpp_command,
+    parse_adapters,
+    vllm_command,
+)
 
 
 def test_parse_adapters_keeps_order():
@@ -45,3 +53,27 @@ def test_convert_lora_uses_the_base_model_id():
     assert cmd[1] == str(Path("llama.cpp") / "convert_lora_to_gguf.py")
     assert cmd[cmd.index("--base-model-id") + 1] == "Qwen/Qwen2.5-7B-Instruct"
     assert cmd[cmd.index("--outfile") + 1] == str(Path("m/rag.gguf")) and cmd[-1] == str(Path("var/adapters/rag"))
+
+
+def test_kv_cache_budget_in_tokens():
+    # Qwen2.5-7B: 28 capas x 4 cabezas KV x 128 x 2 (K y V) x 2 bytes = 56 KiB por token.
+    assert KV_BYTES_PER_TOKEN == 57344
+    assert kv_tokens(GIB) == 18688  # 18724 redondeado para abajo a múltiplo de 256
+
+
+def test_vllm_caps_the_kv_cache_at_one_gib_by_default():
+    cmd = vllm_command({}, port=8099, max_model_len=16384)
+    assert cmd[cmd.index("--kv-cache-memory-bytes") + 1] == str(GIB)
+
+
+def test_vllm_refuses_a_context_that_does_not_fit_in_the_kv_cache():
+    with pytest.raises(ValueError, match="KV"):
+        vllm_command({}, port=8099, max_model_len=32768)
+
+
+def test_llamacpp_context_comes_from_the_kv_budget():
+    # llama.cpp no tiene tope en bytes: el -c fija el caché KV entero (f16), así que se calcula del presupuesto.
+    cmd = llamacpp_command("llama-server", Path("m/base.gguf"), [], port=8099, ctx=16384)
+    assert cmd[cmd.index("-c") + 1] == "16384"
+    with pytest.raises(ValueError, match="KV"):
+        llamacpp_command("llama-server", Path("m/base.gguf"), [], port=8099, ctx=20000)

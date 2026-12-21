@@ -55,6 +55,19 @@ diferencia viene de servir el base en bf16 cuando se entrenó sobre NF4. Para sa
 también con `--nf4`. Los dos casos que fallan con guardrails son `cuenta-ajustes` (búsqueda) y el refusal
 (close_chat).
 
+## Tope del caché KV (1 GiB)
+
+`levantar_motor.py` limita el caché KV a 1 GiB por defecto (`--kv-gib` para cambiarlo), para dejar la VRAM al modelo, al embedder y al índice. En Qwen2.5-7B cada token ocupa 56 KiB de caché (28 capas × 4 cabezas KV × 128 × K y V × 2 bytes), así que 1 GiB son 18 688 tokens en total, compartidos entre los pedidos en curso.
+
+- **vLLM:** nativo, con `--kv-cache-memory-bytes` (vLLM 0.35). La `--gpu-memory-utilization` deja de decidir el tamaño del caché.
+- **llama.cpp:** no tiene tope en bytes, pero su caché es exactamente `-c` tokens; el script rechaza un `--max-model-len` que no entre en el tope.
+
+Con el default de 16 384 tokens de contexto entra un pedido largo a la vez; varios cortos entran juntos.
+
+## Respuesta de la API: el thinking
+
+`POST /v1/{harness}/sessions/{id}/messages` devuelve `{status, text, thinking}`: `thinking` son los `<thinking>` del turno, en orden, para que el chat de la app los muestre plegados. El backend de Paceron lo pasa tal cual al front.
+
 ## llama.cpp (Windows o Linux, GPU o CPU; armado pero sin probar)
 
 1. Base en GGUF: por ejemplo un Q4_K_M de Qwen2.5-7B-Instruct.

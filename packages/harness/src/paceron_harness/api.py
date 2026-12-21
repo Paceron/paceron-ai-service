@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hmac
 import logging
+import re
 from collections.abc import Callable
 from datetime import UTC, datetime
 from importlib.resources import files
@@ -41,6 +42,18 @@ DEBUG_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
 }
+
+
+THINKING = re.compile(r"<thinking>(.*?)</thinking>", re.S)
+
+
+def thinking_of(messages: list[Message]) -> list[str]:
+    """Los <thinking> del turno, en orden, para mostrarlos plegados en el chat."""
+    out = []
+    for m in messages:
+        if m["role"] == "assistant":
+            out += [t.strip() for t in THINKING.findall(m["content"]) if t.strip()]
+    return out
 
 
 class ApiError(Exception):
@@ -267,7 +280,7 @@ def create_app(
             store.append(sid, result.messages, visible)
             if result.status == "closed":
                 store.close(sid)
-            return {"status": result.status, "text": result.text}
+            return {"status": result.status, "text": result.text, "thinking": thinking_of(result.messages)}
         finally:
             busy_sessions.discard(sid)
             pending[harness] -= 1

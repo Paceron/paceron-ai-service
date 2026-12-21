@@ -21,6 +21,10 @@ def settings(**env) -> Settings:
     return Settings.from_env({"AI_SERVICE_TOKEN": TOKEN, **{k: str(v) for k, v in env.items()}})
 
 
+A1 = "<thinking>busco el tema</thinking><tool_call>{}</tool_call>"
+A2 = "<thinking> ya lo tengo </thinking><tool_call>{}</tool_call>"
+
+
 def echo_agent(user, history, text, now):
     """Agente falso: contesta con el texto y deja un historial creíble."""
     if text == "cerrá":
@@ -30,9 +34,9 @@ def echo_agent(user, history, text, now):
         f"eco: {text}",
         [
             {"role": "user", "content": f"<query>{text}</query>"},
-            {"role": "assistant", "content": "a1"},
+            {"role": "assistant", "content": A1},
             {"role": "tool", "content": "t1"},
-            {"role": "assistant", "content": "a2"},
+            {"role": "assistant", "content": A2},
         ],
     )
 
@@ -93,7 +97,7 @@ async def test_creates_session_and_replies(tmp_path):
         sid = await new_session(c)
         r = await c.post(f"/v1/rag/sessions/{sid}/messages", json={"text": "hola"})
     assert r.status_code == 200
-    assert r.json() == {"status": "answered", "text": "eco: hola"}
+    assert r.json() == {"status": "answered", "text": "eco: hola", "thinking": ["busco el tema", "ya lo tengo"]}
 
 
 async def test_history_only_visible(tmp_path):
@@ -110,7 +114,7 @@ async def test_closed_closes_and_rejects_next_409(tmp_path):
     async with client_for(tmp_path) as c:
         sid = await new_session(c)
         r = await c.post(f"/v1/rag/sessions/{sid}/messages", json={"text": "cerrá"})
-        assert r.json() == {"status": "closed", "text": "Chau."}
+        assert r.json() == {"status": "closed", "text": "Chau.", "thinking": []}
         r = await c.post(f"/v1/rag/sessions/{sid}/messages", json={"text": "hola"})
         assert r.status_code == 409 and r.json()["error"]["code"] == "session_closed"
         assert (await c.get(f"/v1/rag/sessions/{sid}")).json()["status"] == "closed"
@@ -280,7 +284,7 @@ async def test_admin_trace_returns_full_messages(tmp_path):
         body = r.json()
         assert body["id"] == sid and body["harness"] == "rag" and body["status"] == "open"
         assert body["user"] == {"name": "Juan Pérez", "roles": ["runner"]}
-        assert [m["content"] for m in body["messages"]] == ["<query>hola</query>", "a1", "t1", "a2"]
+        assert [m["content"] for m in body["messages"]] == ["<query>hola</query>", A1, "t1", A2]
         assert [m["visible_text"] for m in body["messages"]] == ["hola", None, None, "eco: hola"]
 
 

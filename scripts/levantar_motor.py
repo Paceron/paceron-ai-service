@@ -21,7 +21,7 @@ import sys
 from pathlib import Path
 
 from paceron_common.settings import generation_limits
-from paceron_engine.launch import convert_lora_command, llamacpp_command, parse_adapters, vllm_command
+from paceron_engine.launch import GIB, convert_lora_command, llamacpp_command, parse_adapters, vllm_command
 
 
 def main() -> None:
@@ -31,6 +31,7 @@ def main() -> None:
     ap.add_argument("--puerto", type=int, default=8099)
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--max-model-len", type=int, default=generation_limits()[0])
+    ap.add_argument("--kv-gib", type=float, default=1.0, help="tope del caché KV en GiB (default 1)")
     ap.add_argument("--solo-mostrar", action="store_true")
     v = ap.add_argument_group("vLLM")
     v.add_argument("--vllm", default="vllm", help="ejecutable de vLLM (p. ej. /root/vllm-venv/bin/vllm)")
@@ -49,14 +50,15 @@ def main() -> None:
     if args.motor == "vllm":
         cmd = vllm_command(adapters, port=args.puerto, max_model_len=args.max_model_len, lora_rank=args.lora_rank,
                            quantization="bitsandbytes" if args.nf4 else None, gpu_memory_utilization=args.gpu_mem,
-                           host=args.host)
+                           host=args.host, kv_cache_bytes=int(args.kv_gib * GIB))
         cmd[0] = args.vllm
         names = list(adapters)
     elif args.motor == "llamacpp":
         if not args.base_gguf:
             ap.error("llamacpp necesita --base-gguf")
         cmd = llamacpp_command(args.llama_server, Path(args.base_gguf), [Path(p) for p in args.lora_gguf],
-                               port=args.puerto, ctx=args.max_model_len, host=args.host)
+                               port=args.puerto, ctx=args.max_model_len, host=args.host,
+                               kv_cache_bytes=int(args.kv_gib * GIB))
         names = [Path(p).stem for p in args.lora_gguf]
     else:
         if not (args.llama_cpp and args.salida and len(adapters) == 1):
